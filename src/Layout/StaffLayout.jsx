@@ -18,11 +18,14 @@ const syncDesktopWidget = async (staffObj) => {
   }
 
   try {
-    const response = await fetch("https://pmsbackend.pixelmindsolutions.com/login-sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(staffObj),
-    });
+    const response = await fetch(
+      "https://pmsbackend.pixelmindsolutions.com/login-sync",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(staffObj),
+      },
+    );
 
     const result = await response.json();
 
@@ -63,6 +66,11 @@ export default function StaffLayout({ children }) {
 
     return () => window.removeEventListener("resize", check);
   }, []);
+  useEffect(() => {
+    if (location.pathname === "/chats") {
+      setIsCollapsed(true);
+    }
+  }, [location.pathname]);
 
   const openWidgetPopup = () => {
     try {
