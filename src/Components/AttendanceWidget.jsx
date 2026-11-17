@@ -1242,7 +1242,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
           (Date.now() - lastActivityTimeRef.current) / 1000;
         await apiCall("/work-session/heartbeat", "POST", {
           employeeId,
-          isIdle: currentActiveSec >= 120,
+          isIdle: currentActiveSec >= 30,
           activityType: "heartbeat",
           delaySeconds: delaySecondsRef.current,
         });
