@@ -127,7 +127,7 @@ export default function StaffChatNotifications() {
       </div>
     </div>}
     {!showPermissionPrompt && !enabled && permission !== "unsupported" && <button type="button" onClick={enable} className="fixed bottom-3 left-3 z-[110] rounded-lg border border-teal-200 bg-white px-3 py-2 text-xs font-semibold text-teal-800 shadow-lg hover:bg-teal-50">🔔 Enable desktop chat alerts & sound</button>}
-    <div aria-live="polite" className="pointer-events-none fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:w-96 z-[110] flex flex-col gap-2">
+    {/* <div aria-live="polite" className="pointer-events-none fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:w-96 z-[110] flex flex-col gap-2">
       {alerts.map((alert) => <div key={alert.id} className="pointer-events-auto flex items-start gap-3 rounded-xl border border-teal-100 bg-white p-3 shadow-xl">
         <button type="button" className="flex min-w-0 flex-1 items-start gap-3 text-left" onClick={() => { dismiss(alert.id); navigate("/chats", { state: { chatId: alert.chatId } }); }}>
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal-100 font-bold text-teal-800">{alert.sender.charAt(0).toUpperCase()}</span>
@@ -135,6 +135,6 @@ export default function StaffChatNotifications() {
         </button>
         <button type="button" aria-label="Dismiss notification" onClick={() => dismiss(alert.id)} className="rounded p-1 text-slate-500 hover:bg-slate-100">✕</button>
       </div>)}
-    </div>
+    </div> */}
   </>;
 }

@@ -1,10 +1,17 @@
+
 import React, { useState } from "react";
 import { FaChevronDown } from "react-icons/fa";
 import { Link } from "react-router-dom";
-import axios from "axios";
 
-// ─── Reusable nav item list ───────────────────────────────────────────────────
-const NavItems = ({ items, openDropdown, toggleDropdown, setOpenDropdown, expanded, onNav }) => {
+// ─── Reusable nav item list ─────────────────────────────────────
+const NavItems = ({
+  items,
+  openDropdown,
+  toggleDropdown,
+  setOpenDropdown,
+  expanded,
+  onNav,
+}) => {
   return items.map((item, idx) => {
     const isLogout = !!item.action;
     const isOpen = openDropdown === item.name;
@@ -14,23 +21,41 @@ const NavItems = ({ items, openDropdown, toggleDropdown, setOpenDropdown, expand
       ${expanded ? "px-3 py-2.5" : "py-2.5 justify-center px-0"}`;
 
     const normalRow = `${baseRow} text-teal-50 hover:bg-teal-300/15 hover:border-teal-300/30 hover:text-white group`;
+
     const logoutRow = `${baseRow} text-teal-50 hover:bg-red-500/20 hover:border-red-400/40 hover:text-red-100 group`;
 
     return (
-      <div key={idx} className="w-full">
+      <div
+        key={idx}
+        className={`w-full ${isLogout ? "mt-auto" : ""}`}
+      >
         {/* Divider before Logout */}
-        {isLogout && <div className="my-2 mx-1 h-px bg-teal-600/50" />}
+        {isLogout && (
+          <div className="my-2 mx-1 h-px bg-teal-600/50" />
+        )}
 
         {item.dropdown ? (
           <>
             {/* Dropdown trigger */}
-            <button onClick={() => toggleDropdown(item.name)} className={normalRow}>
-              <i className={`${item.icon} text-[16px] text-teal-200 group-hover:text-teal-100 flex-shrink-0 transition-colors w-5 text-center`} />
+            <button
+              type="button"
+              onClick={() => toggleDropdown(item.name)}
+              className={normalRow}
+            >
+              <i
+                className={`${item.icon} text-[16px] text-teal-200 group-hover:text-teal-100 flex-shrink-0 transition-colors w-5 text-center`}
+              />
+
               {expanded && (
                 <>
-                  <span className="flex-1 text-left">{item.name}</span>
+                  <span className="flex-1 text-left">
+                    {item.name}
+                  </span>
+
                   <FaChevronDown
-                    className={`text-[9px] text-teal-200 flex-shrink-0 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
+                    className={`text-[9px] text-teal-200 flex-shrink-0 transition-transform duration-200 ${
+                      isOpen ? "rotate-180" : ""
+                    }`}
                   />
                 </>
               )}
@@ -43,7 +68,10 @@ const NavItems = ({ items, openDropdown, toggleDropdown, setOpenDropdown, expand
                   <Link
                     key={si}
                     to={sub.path}
-                    onClick={() => { setOpenDropdown(null); onNav?.(); }}
+                    onClick={() => {
+                      setOpenDropdown(null);
+                      onNav?.();
+                    }}
                     className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] text-teal-100 hover:bg-teal-400/20 hover:text-white transition-all"
                   >
                     <span className="w-1.5 h-1.5 rounded-full bg-teal-300 flex-shrink-0" />
@@ -53,20 +81,32 @@ const NavItems = ({ items, openDropdown, toggleDropdown, setOpenDropdown, expand
               </div>
             )}
           </>
-
         ) : isLogout ? (
-          <button onClick={item.action} className={logoutRow}>
-            <i className={`${item.icon} text-[16px] text-teal-200 group-hover:text-red-200 flex-shrink-0 transition-colors w-5 text-center`} />
-            {expanded && <span className="flex-1 text-left">{item.name}</span>}
-          </button>
+          <button
+            type="button"
+            onClick={item.action}
+            className={logoutRow}
+          >
+            <i
+              className={`${item.icon} text-[16px] text-teal-200 group-hover:text-red-200 flex-shrink-0 transition-colors w-5 text-center`}
+            />
 
+            {expanded && (
+              <span className="flex-1 text-left">
+                {item.name}
+              </span>
+            )}
+          </button>
         ) : (
           <Link
             to={item.path}
             onClick={() => onNav?.()}
             className={normalRow}
           >
-            <i className={`${item.icon} text-[16px] text-teal-200 group-hover:text-teal-100 flex-shrink-0 transition-colors w-5 text-center`} />
+            <i
+              className={`${item.icon} text-[16px] text-teal-200 group-hover:text-teal-100 flex-shrink-0 transition-colors w-5 text-center`}
+            />
+
             {expanded && <span>{item.name}</span>}
           </Link>
         )}
@@ -75,99 +115,98 @@ const NavItems = ({ items, openDropdown, toggleDropdown, setOpenDropdown, expand
   });
 };
 
-// ─── StaffSidebar ──────────────────────────────────────────────────────────────────
-const StaffSidebar = ({ isCollapsed, isMobile, setIsCollapsed }) => {
+// ─── StaffSidebar ────────────────────────────────────────────────
+const StaffSidebar = ({
+  isCollapsed,
+  isMobile,
+  setIsCollapsed,
+}) => {
   const [openDropdown, setOpenDropdown] = useState(null);
 
-  const toggleDropdown = (name) =>
-    setOpenDropdown((prev) => (prev === name ? null : name));
+  const toggleDropdown = (name) => {
+    setOpenDropdown((prev) =>
+      prev === name ? null : name
+    );
+  };
 
+  // Existing logout functionality unchanged
   const handleLogout = async () => {
     window.location.href = "/";
   };
 
   const staffElements = [
-    { icon: "ri-dashboard-fill", name: "Dashboard", path: "/dashboard" },
-    
     {
-      icon: "ri-time-fill", name: "Attendance", dropdown: [
-        // { name: "Punch In/Out", path: "/punch" },
-        { name: "Attendance History", path: "/attendance" },
-        { name: "Monthly Report", path: "/report" },
-      ]
+      icon: "ri-dashboard-fill",
+      name: "Dashboard",
+      path: "/dashboard",
     },
     {
-      icon: "ri-time-fill", name: "Groups & Chats", dropdown: [
-        { name: "Chats", path: "/chats" },
-      ]
+      icon: "ri-time-fill",
+      name: "Attendance",
+      dropdown: [
+        {
+          name: "Attendance History",
+          path: "/attendance",
+        },
+        {
+          name: "Monthly Report",
+          path: "/report",
+        },
+      ],
     },
-
-    // {
-    //   icon: "ri-task-fill", name: "Tasks", dropdown: [
-    //     { name: "My Tasks", path: "/mytasks" },
-    //     { name: "Task History", path: "/taskhistory" },
-    //     { name: "Performance", path: "/myperformance" },
-    //   ]
-    // },
-    // {
-    //   icon: "ri-calendar-event-fill", name: "Leave", dropdown: [
-    //     { name: "Apply Leave", path: "/applyleave" },
-    //     { name: "Leave Balance", path: "/leavebalance" },
-    //     { name: "Leave History", path: "/leavehistory" },
-    //   ]
-    // },
-    // {
-    //   icon: "ri-money-dollar-circle-fill", name: "Salary", dropdown: [
-    //     { name: "Salary Slips", path: "/salaryslip" },
-    //   ]
-    // },
-    // {
-    //   icon: "ri-bar-chart-fill", name: "Performance", dropdown: [
-    //     { name: "Performance Report", path: "/performancereport" },
-    //     { name: "KPI Metrics", path: "/kpi" },
-    //     { name: "Goals", path: "/goals" },
-    //   ]
-    // },
-    // {
-    //   icon: "ri-team-fill", name: "Team", dropdown: [
-    //     { name: "Team Members", path: "/teammembers" },
-    //     { name: "Team Projects", path: "/teamprojects" },
-    //   ]
-    // },
-    // {
-    //   icon: "ri-message-circle-fill", name: "Team Chat", path: "/teamchat" 
-    // },
-    // {
-    //   icon: "ri-file-text-fill", name: "Documents", dropdown: [
-    //     { name: "My Documents", path: "/mydocuments" },
-    //     { name: "Upload Documents", path: "/upload-documents" },
-    //   ]
-    // },
-    { icon: "ri-user-fill", name: "My Profile", path: "/myprofile" },
-    // {
-    //   icon: "ri-settings-3-fill", name: "Settings", dropdown: [
-    //     { name: "Profile Settings", path: "/profile-settings" },
-    //     { name: "Change Password", path: "/change-password" },
-    //     { name: "Notifications", path: "/staff-notifications" },
-    //   ]
-    // },
-    { icon: "ri-logout-box-fill", name: "Logout", action: handleLogout },
+    {
+      icon: "ri-time-fill",
+      name: "Groups & Chats",
+      dropdown: [
+        {
+          name: "Chats",
+          path: "/chats",
+        },
+      ],
+    },
+    {
+      icon: "ri-user-fill",
+      name: "My Profile",
+      path: "/myprofile",
+    },
+    {
+      icon: "ri-logout-box-fill",
+      name: "Logout",
+      action: handleLogout,
+    },
   ];
 
-  // ── Shared header + nav + footer markup ──
+  // Separate Logout from main navigation
+  const mainNavItems = staffElements.filter(
+    (item) => !item.action
+  );
+
+  const logoutItems = staffElements.filter(
+    (item) => !!item.action
+  );
+
+  // ─── Shared Header ────────────────────────────────────────────
   const Header = ({ showClose }) => (
     <div className="flex items-center justify-between bg-teal-950/45 border-b border-teal-700/50 px-4 py-4 flex-shrink-0">
       <div className="flex items-center gap-3 min-w-0">
         <div className="w-9 h-9 rounded-xl bg-white/25 border border-white/40 flex items-center justify-center flex-shrink-0">
           <i className="ri-user-fill text-white text-lg" />
         </div>
+
         <div className="min-w-0 overflow-hidden">
-          <p className="text-white font-bold text-sm leading-none truncate">Staff Portal</p>
-          <p className="text-white/70 text-[10px] mt-0.5 truncate">Employee Management</p>
+          <p className="text-white font-bold text-sm leading-none truncate">
+            Staff Portal
+          </p>
+
+          <p className="text-white/70 text-[10px] mt-0.5 truncate">
+            Employee Management
+          </p>
         </div>
       </div>
+
       {showClose && (
         <button
+          type="button"
           onClick={() => setIsCollapsed(true)}
           className="w-7 h-7 rounded-lg bg-white/20 flex items-center justify-center text-white hover:bg-white/30 transition ml-2 flex-shrink-0"
         >
@@ -177,16 +216,55 @@ const StaffSidebar = ({ isCollapsed, isMobile, setIsCollapsed }) => {
     </div>
   );
 
+  // ─── Shared Footer ────────────────────────────────────────────
   const Footer = () => (
     <div className="border-t border-teal-700/50 bg-teal-950/35 px-4 py-3 text-center flex-shrink-0">
-      <p className="text-[11px] text-teal-200/70">© 2024 Company Name</p>
+      <p className="text-[11px] text-teal-200/70">
+        © 2024 Company Name
+      </p>
+
       <span className="inline-block mt-1.5 bg-teal-800/80 text-teal-100 border border-teal-600/60 rounded-full text-[10px] font-semibold px-3 py-0.5">
         Staff Portal v1.0
       </span>
     </div>
   );
 
-  // ── MOBILE: full-screen overlay drawer ──────────────────────────────────────
+  // ─── Shared Navigation ────────────────────────────────────────
+  const Navigation = ({ expanded, onNav }) => (
+    <>
+      {/* Main navigation - scrollable */}
+      <nav className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 py-3 flex flex-col gap-0.5">
+        {expanded && (
+          <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-widest text-teal-200/75">
+            Main Menu
+          </p>
+        )}
+
+        <NavItems
+          items={mainNavItems}
+          openDropdown={openDropdown}
+          toggleDropdown={toggleDropdown}
+          setOpenDropdown={setOpenDropdown}
+          expanded={expanded}
+          onNav={onNav}
+        />
+      </nav>
+
+      {/* Logout - fixed at bottom above footer */}
+      <div className="flex-shrink-0 px-2 pb-2">
+        <NavItems
+          items={logoutItems}
+          openDropdown={openDropdown}
+          toggleDropdown={toggleDropdown}
+          setOpenDropdown={setOpenDropdown}
+          expanded={expanded}
+          onNav={onNav}
+        />
+      </div>
+    </>
+  );
+
+  // ─── Mobile Sidebar ───────────────────────────────────────────
   if (isMobile) {
     return (
       <>
@@ -198,40 +276,35 @@ const StaffSidebar = ({ isCollapsed, isMobile, setIsCollapsed }) => {
           />
         )}
 
-        {/* Drawer */}
+        {/* Mobile drawer */}
         <aside
-          className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] flex flex-col bg-gradient-to-b from-teal-900 via-teal-800 to-teal-900 shadow-2xl
-            border-r border-teal-700/50 transition-transform duration-300 ease-in-out
-            ${isCollapsed ? "-translate-x-full" : "translate-x-0"}`}
+          className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] flex flex-col bg-gradient-to-b from-teal-900 via-teal-800 to-teal-900 shadow-2xl border-r border-teal-700/50 transition-transform duration-300 ease-in-out ${
+            isCollapsed
+              ? "-translate-x-full"
+              : "translate-x-0"
+          }`}
         >
-          <Header showClose />
-          <nav className="flex-1 overflow-y-auto px-2 py-3 flex flex-col gap-0.5">
-            <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-widest text-teal-200/75">
-              Main Menu
-            </p>
-            <NavItems
-              items={staffElements}
-              openDropdown={openDropdown}
-              toggleDropdown={toggleDropdown}
-              setOpenDropdown={setOpenDropdown}
-              expanded={true}
-              onNav={() => setIsCollapsed(true)}
-            />
-          </nav>
+          <Header showClose={true} />
+
+          <Navigation
+            expanded={true}
+            onNav={() => setIsCollapsed(true)}
+          />
+
           <Footer />
         </aside>
       </>
     );
   }
 
-  // ── DESKTOP: inline collapsible sidebar ─────────────────────────────────────
+  // ─── Desktop Sidebar ──────────────────────────────────────────
   return (
     <aside
-      className={`relative h-screen flex flex-col bg-gradient-to-b from-teal-900 via-teal-800 to-teal-900 border-r border-teal-700/50 shadow-xl
-        flex-shrink-0 overflow-hidden transition-all duration-300 ease-in-out
-        ${isCollapsed ? "w-[60px]" : "w-64"}`}
+      className={`relative h-screen flex flex-col bg-gradient-to-b from-teal-900 via-teal-800 to-teal-900 border-r border-teal-700/50 shadow-xl flex-shrink-0 overflow-hidden transition-all duration-300 ease-in-out ${
+        isCollapsed ? "w-[60px]" : "w-64"
+      }`}
     >
-      {/* Collapsed header shows only icon */}
+      {/* Header */}
       {isCollapsed ? (
         <div className="flex items-center justify-center bg-teal-950/45 border-b border-teal-700/50 px-0 py-4 flex-shrink-0 h-[68px]">
           <div className="w-9 h-9 rounded-xl bg-white/25 border border-white/40 flex items-center justify-center flex-shrink-0">
@@ -242,21 +315,10 @@ const StaffSidebar = ({ isCollapsed, isMobile, setIsCollapsed }) => {
         <Header showClose={false} />
       )}
 
-      <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-3 flex flex-col gap-0.5">
-        {!isCollapsed && (
-          <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-widest text-teal-200/75">
-            Main Menu
-          </p>
-        )}
-        <NavItems
-          items={staffElements}
-          openDropdown={openDropdown}
-          toggleDropdown={toggleDropdown}
-          setOpenDropdown={setOpenDropdown}
-          expanded={!isCollapsed}
-        />
-      </nav>
+      {/* Navigation and Logout */}
+      <Navigation expanded={!isCollapsed} />
 
+      {/* Footer */}
       {!isCollapsed && <Footer />}
     </aside>
   );

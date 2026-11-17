@@ -1,414 +1,291 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from "react";
 import {
-  FiUser, FiMail, FiPhone, FiMapPin, FiCalendar,
-  FiBriefcase, FiDollarSign, FiAward, FiEdit3,
-  FiSave, FiX, FiShield, FiStar, FiActivity, FiLoader
-} from 'react-icons/fi';
+  FiUser, FiMail, FiPhone, FiMapPin, FiCalendar, FiBriefcase,
+  FiDollarSign, FiEdit3, FiSave, FiX, FiShield, FiStar,
+  FiLoader, FiAlertCircle, FiRefreshCw, FiCheckCircle,
+  FiHash, FiClock, FiCreditCard, FiLayers,
+} from "react-icons/fi";
 
+const API_BASE = "https://pmsbackend.pixelmindsolutions.com/api";
 
-const API_BASE = 'https://pmsbackend.pixelmindsolutions.com/api';
+const roleDepartments = {
+  Admin: "Administration", Manager: "Management", HR: "Human Resources",
+  "Full Stack Developer": "Development", "Full-Stack Developer": "Development",
+  "Frontend Developer": "Development", "React Developer": "Development",
+  "Backend Developer": "Development", "Node.js Developer": "Development",
+  "Flutter Developer": "Development", Designer: "Design",
+  "UI/UX Designer": "Design", "Graphic Designer": "Design",
+  "QA Engineer": "Quality Assurance", Tester: "Quality Assurance",
+  Testing: "Quality Assurance", "DevOps Engineer": "Infrastructure",
+  "Project Manager": "Project Management", Teacher: "Education",
+  Accountant: "Finance", Librarian: "Library", Staff: "General",
+};
+
+const roleSkills = {
+  "Full Stack Developer": ["React", "Node.js", "MongoDB", "Express", "JavaScript", "REST APIs"],
+  "Full-Stack Developer": ["React", "Node.js", "MongoDB", "Express", "JavaScript", "REST APIs"],
+  "Frontend Developer": ["React", "HTML/CSS", "JavaScript", "Tailwind CSS", "UI/UX Design"],
+  "React Developer": ["React", "JavaScript", "HTML/CSS", "Tailwind CSS"],
+  "Backend Developer": ["Node.js", "Python", "SQL", "MongoDB", "API Development"],
+  "Node.js Developer": ["Node.js", "Express", "MongoDB", "REST APIs"],
+  "Flutter Developer": ["Flutter", "Dart", "Mobile Development"],
+  "DevOps Engineer": ["Docker", "Kubernetes", "AWS", "CI/CD", "Linux"],
+  "Project Manager": ["Agile", "Scrum", "Team Leadership", "Risk Management", "Client Communication"],
+  Designer: ["Figma", "Adobe XD", "Photoshop", "Illustrator", "Prototyping"],
+  "UI/UX Designer": ["Figma", "Prototyping", "UI/UX Design"],
+  "Graphic Designer": ["Photoshop", "Illustrator", "Visual Design"],
+  "QA Engineer": ["Testing", "Automation", "Selenium", "JIRA", "Bug Tracking"],
+  Tester: ["Testing", "Bug Tracking", "Quality Assurance"],
+  Testing: ["Testing", "Bug Tracking", "Quality Assurance"],
+  HR: ["Recruitment", "Employee Relations", "Performance Management", "HR Policies"],
+  Manager: ["Leadership", "Strategic Planning", "Team Management", "Decision Making"],
+};
+
+const emptyProfile = {
+  personal: { name: "", employeeId: "", email: "", mobile: "", address: "", joiningDate: "", bloodGroup: "" },
+  professional: { role: "", department: "", manager: "Not Assigned", joinDate: "", workLocation: "Office" },
+  employment: { salary: "To be updated", bankAccount: "To be updated", pfNumber: "To be updated", uanNumber: "To be updated", insuranceNumber: "To be updated" },
+  skills: [], isActive: true,
+};
+
+const prettyDate = (value) => {
+  if (!value) return "N/A";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "N/A" : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+};
+
+const formatAddress = (address) => {
+  if (typeof address === "string") return address.trim() || "Not provided";
+  if (!address || typeof address !== "object") return "Not provided";
+  return [address.street, address.city, address.state, address.pincode].filter(Boolean).join(", ") || "Not provided";
+};
+
+const Section = ({ title, description, icon: Icon, children, right }) => (
+  <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700"><Icon size={19} /></span>
+        <div>
+          <h2 className="text-sm font-bold text-slate-900 sm:text-base">{title}</h2>
+          {description && <p className="mt-0.5 text-xs text-slate-500">{description}</p>}
+        </div>
+      </div>
+      {right}
+    </div>
+    <div className="p-5 sm:p-6">{children}</div>
+  </section>
+);
+
+const InfoField = ({ label, value, icon: Icon, full = false, editable = false, onChange, multiline = false }) => (
+  <div className={full ? "min-w-0 sm:col-span-2" : "min-w-0"}>
+    <label className="mb-2 block text-xs font-semibold text-slate-500">{label}</label>
+    {editable ? (
+      multiline ? (
+        <textarea rows={3} value={value ?? ""} onChange={(e) => onChange(e.target.value)}
+          className="w-full resize-y rounded-xl border border-teal-200 bg-teal-50/40 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100" />
+      ) : (
+        <input value={value ?? ""} onChange={(e) => onChange(e.target.value)}
+          className="w-full rounded-xl border border-teal-200 bg-teal-50/40 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100" />
+      )
+    ) : (
+      <div className="flex min-h-[44px] items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/80 px-3.5 py-2.5 text-sm font-medium text-slate-800">
+        {Icon && <Icon className="shrink-0 text-teal-600" size={16} />}
+        <span className="min-w-0 break-words">{value === 0 ? "0" : value || "Not provided"}</span>
+      </div>
+    )}
+  </div>
+);
 
 const StaffMyProfile = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
-  const [profileData, setProfileData] = useState({
-    personal: {
-      name: '',
-      employeeId: '',
-      email: '',
-      mobile: '',
-      address: '',
-      joiningDate: '',
-      bloodGroup: '',
-    },
-    professional: {
-      role: '',
-      department: '',
-      manager: 'N/A',
-      joinDate: '',
-      workLocation: '',
-    },
-    employment: {
-      salary: 'N/A',
-      bankAccount: 'N/A',
-      pfNumber: 'N/A',
-      uanNumber: 'N/A',
-      insuranceNumber: 'N/A',
-    },
-    skills: [],
-    isActive: true
-  });
+  const [profileData, setProfileData] = useState(emptyProfile);
+  const [originalProfile, setOriginalProfile] = useState(emptyProfile);
 
-  // Get token from sessionStorage
   const getToken = () => {
-    const staffDetails = JSON.parse(sessionStorage.getItem('staffDetails'));
-    return staffDetails?.token;
+    try { return JSON.parse(sessionStorage.getItem("staffDetails") || "null")?.token; }
+    catch { return null; }
   };
 
-  // Fetch staff profile from backend
-  const fetchStaffProfile = async () => {
+  const fetchStaffProfile = useCallback(async () => {
     const token = getToken();
-    
-    if (!token) {
-      setError('Authentication required. Please login again.');
-      setLoading(false);
-      return;
-    }
-
+    if (!token) { setError("Authentication required. Please login again."); setLoading(false); return; }
+    setLoading(true);
+    setError(null);
     try {
       const response = await fetch(`${API_BASE}/staff/profile`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        }
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       });
-
       const data = await response.json();
-
-      if (data.success) {
-        const staff = data.data;
-        
-        // Format address from address object
-        const formattedAddress = staff.address ? 
-          `${staff.address.street || ''}${staff.address.street ? ', ' : ''}${staff.address.city || ''}${staff.address.city ? ', ' : ''}${staff.address.state || ''}${staff.address.pincode ? ' - ' + staff.address.pincode : ''}` : 'Not provided';
-        
-        setProfileData({
-          personal: {
-            name: staff.employeeName || '',
-            employeeId: staff.employeeId || '',
-            email: staff.email || '',
-            mobile: staff.mobile || '',
-            address: formattedAddress || 'Not provided',
-            joiningDate: staff.joiningDate ? new Date(staff.joiningDate).toLocaleDateString() : 'N/A',
-            bloodGroup: staff.bloodGroup || 'Not specified',
-          },
-          professional: {
-            role: staff.role || '',
-            department: getDepartmentFromRole(staff.role),
-            manager: 'Not Assigned',
-            joinDate: staff.joiningDate ? new Date(staff.joiningDate).toLocaleDateString() : 'N/A',
-            workLocation: 'Office',
-          },
-          employment: {
-            salary: 'To be updated',
-            bankAccount: 'To be updated',
-            pfNumber: 'To be updated',
-            uanNumber: 'To be updated',
-            insuranceNumber: 'To be updated',
-          },
-          skills: getSkillsFromRole(staff.role),
-          isActive: staff.isActive
-        });
-      } else {
-        setError(data.message || 'Failed to load profile');
-      }
-    } catch (err) {
-      console.error('Fetch error:', err);
-      setError('Network error. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Helper function to get department based on role
-  const getDepartmentFromRole = (role) => {
-    const roleDeptMap = {
-      'Admin': 'Administration',
-      'Manager': 'Management',
-      'HR': 'Human Resources',
-      'Full Stack Developer': 'Development',
-      'Frontend Developer': 'Development',
-      'Backend Developer': 'Development',
-      'Designer': 'Design',
-      'QA Engineer': 'Quality Assurance',
-      'DevOps Engineer': 'Infrastructure',
-      'Project Manager': 'Project Management',
-      'Teacher': 'Education',
-      'Accountant': 'Finance',
-      'Librarian': 'Library',
-      'Staff': 'General'
-    };
-    return roleDeptMap[role] || 'General';
-  };
-
-  // Helper function to get skills based on role
-  const getSkillsFromRole = (role) => {
-    const skillMap = {
-      'Full Stack Developer': ['React', 'Node.js', 'MongoDB', 'Express', 'JavaScript', 'REST APIs'],
-      'Frontend Developer': ['React', 'HTML/CSS', 'JavaScript', 'Tailwind CSS', 'UI/UX Design'],
-      'Backend Developer': ['Node.js', 'Python', 'SQL', 'MongoDB', 'API Development'],
-      'DevOps Engineer': ['Docker', 'Kubernetes', 'AWS', 'CI/CD', 'Linux'],
-      'Project Manager': ['Agile', 'Scrum', 'Team Leadership', 'Risk Management', 'Client Communication'],
-      'Designer': ['Figma', 'Adobe XD', 'Photoshop', 'Illustrator', 'Prototyping'],
-      'QA Engineer': ['Testing', 'Automation', 'Selenium', 'JIRA', 'Bug Tracking'],
-      'HR': ['Recruitment', 'Employee Relations', 'Performance Management', 'HR Policies'],
-      'Manager': ['Leadership', 'Strategic Planning', 'Team Management', 'Decision Making']
-    };
-    return skillMap[role] || ['Team Work', 'Communication', 'Problem Solving'];
-  };
-
-  useEffect(() => {
-    fetchStaffProfile();
-  }, []);
-
-  const handleSave = async () => {
-    setLoading(true);
-    const token = getToken();
-    
-    try {
-      // You can implement update profile API here
-      alert('Profile update feature coming soon!');
+      if (!response.ok || !data.success || !data.data) throw new Error(data.message || "Failed to load profile");
+      const staff = data.data;
+      const mapped = {
+        personal: {
+          name: staff.employeeName || "", employeeId: staff.employeeId || "",
+          email: staff.email || "", mobile: staff.mobile || "",
+          address: formatAddress(staff.address), joiningDate: prettyDate(staff.joiningDate),
+          bloodGroup: staff.bloodGroup || "Not specified",
+        },
+        professional: {
+          role: staff.role || "", department: roleDepartments[staff.role] || "General",
+          manager: "Not Assigned", joinDate: prettyDate(staff.joiningDate), workLocation: "Office",
+        },
+        employment: {
+          salary: "To be updated", bankAccount: "To be updated", pfNumber: "To be updated",
+          uanNumber: "To be updated", insuranceNumber: "To be updated",
+        },
+        skills: roleSkills[staff.role] || ["Team Work", "Communication", "Problem Solving"],
+        isActive: Boolean(staff.isActive),
+      };
+      setProfileData(mapped);
+      setOriginalProfile(mapped);
       setIsEditing(false);
     } catch (err) {
-      console.error('Update error:', err);
-      alert('Failed to update profile');
-    } finally {
-      setLoading(false);
-    }
+      console.error("Fetch profile error:", err);
+      setError(err.message || "Network error. Please try again.");
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { fetchStaffProfile(); }, [fetchStaffProfile]);
+
+  const handleChange = (section, field, value) =>
+    setProfileData((prev) => ({ ...prev, [section]: { ...prev[section], [field]: value } }));
+
+  const handleSave = () => {
+    // No update endpoint was provided in the original component.
+    window.alert("Profile update feature coming soon!");
+    setProfileData(originalProfile);
+    setIsEditing(false);
   };
 
-  const handleCancel = () => setIsEditing(false);
-  
-  const handleChange = (section, field, value) =>
-    setProfileData(p => ({ ...p, [section]: { ...p[section], [field]: value } }));
+  const handleCancel = () => { setProfileData(originalProfile); setIsEditing(false); };
+  const p = profileData.personal;
+  const pro = profileData.professional;
+  const initials = (p.name || "S").trim().split(/\s+/).slice(0, 2).map((s) => s[0]).join("").toUpperCase();
 
-  const initials = profileData.personal.name ? profileData.personal.name.split(' ').map(n => n[0]).join('') : 'S';
-
-  // Field component
-  const Field = ({ label, value, section, fieldKey, type = 'text', icon, readOnly = false }) => (
-    <div className="field-wrap">
-      <label className="field-label [display:block] [font-size:10px] [font-weight:700] [color:#14b8a6] [text-transform:uppercase] [letter-spacing:.06em] [margin-bottom:6px]">{label}</label>
-      {isEditing && section && !readOnly ? (
-        <div className="edit-input-wrap [position:relative]">
-          {icon && <span className="edit-input-icon [position:absolute] [left:12px] [top:50%] [transform:translateY(-50%)] [color:#33ab9f] [font-size:13px] [pointer-events:none]">{icon}</span>}
-          {type === 'textarea' ? (
-            <textarea rows={3}
-              className={`edit-input${icon ? ' edit-input-has-icon' : ''}`}
-              value={value}
-              onChange={e => handleChange(section, fieldKey, e.target.value)}/>
-          ) : (
-            <input type={type}
-              className={`edit-input${icon ? ' edit-input-has-icon' : ''}`}
-              value={value}
-              onChange={e => handleChange(section, fieldKey, e.target.value)}/>
-          )}
-        </div>
-      ) : (
-        <div className="field-val [display:flex] [align-items:center] [gap:7px]">
-          {icon && <span className="field-icon [color:#5eead4] [font-size:13px] [flex-shrink:0]">{icon}</span>}
-          <span className="field-text [font-size:13px] [font-weight:700] [color:#115e59]">{value || 'Not provided'}</span>
-        </div>
-      )}
+  if (loading) return (
+    <div className="flex min-h-[75vh] flex-col items-center justify-center gap-4 bg-slate-50">
+      <FiLoader className="animate-spin text-teal-600" size={36} />
+      <p className="text-sm font-medium text-slate-500">Loading your profile...</p>
     </div>
   );
 
-  // Read-only field component
-  const ReadField = ({ label, value, icon }) => (
-    <div className="field-wrap">
-      <label className="field-label [display:block] [font-size:10px] [font-weight:700] [color:#14b8a6] [text-transform:uppercase] [letter-spacing:.06em] [margin-bottom:6px]">{label}</label>
-      <div className="field-val [display:flex] [align-items:center] [gap:7px]">
-        {icon && <span className="field-icon [color:#5eead4] [font-size:13px] [flex-shrink:0]">{icon}</span>}
-        <span className="field-text [font-size:13px] [font-weight:700] [color:#115e59]">{value || 'Not provided'}</span>
+  if (error) return (
+    <div className="flex min-h-[75vh] items-center justify-center bg-slate-50 p-5">
+      <div className="w-full max-w-md rounded-2xl border border-red-100 bg-white p-8 text-center shadow-sm">
+        <FiAlertCircle size={34} className="mx-auto mb-4 text-red-500" />
+        <h2 className="text-lg font-bold text-slate-900">Unable to load profile</h2>
+        <p className="mt-2 text-sm text-slate-500">{error}</p>
+        <button onClick={fetchStaffProfile} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-700"><FiRefreshCw /> Retry</button>
       </div>
     </div>
   );
-
-  // Section component
-  const Section = ({ icon, title, badge, children, className = '' }) => (
-    <div className={`card ${className}`}>
-      <div className="section-hdr [display:flex] [align-items:center] [justify-content:space-between] [margin-bottom:18px]">
-        <h3 className="section-title [font-family:'Syne',sans-serif] [font-size:14px] [font-weight:700] [color:#115e59] [display:flex] [align-items:center] [gap:8px] [margin:0]">
-          <span className="section-icon [width:28px] [height:28px] [border-radius:8px] [background:linear-gradient(135deg,#ccfbf1,#99f6e4)] [display:flex] [align-items:center] [justify-content:center] [color:#009788] [font-size:12px]">{icon}</span>
-          {title}
-        </h3>
-        {badge}
-      </div>
-      {children}
-    </div>
-  );
-
-  if (loading) {
-    return (
-      <div className="loading-container [display:flex] [justify-content:center] [align-items:center] [min-height:100vh]">
-        <div className="text-center">
-          <FiLoader className="animate-spin text-[#009788]" size={40}  />
-          <p className="mt-3 text-gray-500">Loading profile...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="error-container [display:flex] [flex-direction:column] [align-items:center] [justify-content:center] [min-height:100vh] [text-align:center] [padding:20px]">
-        <div className="bg-red-50 p-8 rounded-2xl max-w-md">
-          <h2 className="text-xl font-bold text-red-700 mb-2">Error Loading Profile</h2>
-          <p className="text-gray-600">{error}</p>
-          <button 
-            onClick={() => window.location.reload()} 
-            className="mt-4 px-4 py-2 bg-teal-600 text-white rounded-lg"
-          >
-            Retry
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   return (
-    <div className="prof-root before:content-[''] before:fixed before:-top-[180px] before:-right-[180px] before:w-[540px] before:h-[540px] before:bg-[radial-gradient(circle,rgba(20,184,166,0.09)_0%,transparent_70%)] before:pointer-events-none before:z-0 after:content-[''] after:fixed after:-bottom-[140px] after:-left-[140px] after:w-[460px] after:h-[460px] after:bg-[radial-gradient(circle,rgba(13,148,136,0.07)_0%,transparent_70%)] after:pointer-events-none after:z-0 [font-family:'DM_Sans',sans-serif] [min-height:100vh] [background:linear-gradient(135deg,#f0fdfa_0%,#e6faf7_40%,#f0fdf9_70%,#ecfdf5_100%)] [position:relative] [overflow-x:hidden] [padding:20px_14px_64px] min-[480px]:[padding:24px_18px_64px] min-[640px]:[padding:32px_24px_72px] min-[1024px]:[padding:40px_40px_80px]">
-      <div className="prof-inner [position:relative] [z-index:1] [max-width:1100px] [margin:0_auto]">
-
-        {/* Page header */}
-        <div className="page-hdr [display:flex] [flex-direction:column] [gap:14px] [margin-bottom:28px] min-[600px]:[flex-direction:row] min-[600px]:[align-items:flex-start] min-[600px]:[justify-content:space-between]">
+    <main className="min-h-screen bg-slate-50 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      <div className="mx-auto max-w-6xl space-y-6">
+        <header className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="page-title [font-family:'Syne',sans-serif] [font-size:clamp(20px,4vw,28px)] [font-weight:800] [color:#115e59] [letter-spacing:-.5px] [margin:0_0_3px]">My Profile</h1>
-            <p className="page-sub [font-size:13px] [color:#64748b] [margin:0]">Manage your personal and professional information</p>
+            <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-teal-700"><FiUser /> Staff Workspace / Profile</div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">My Profile</h1>
+            <p className="mt-1.5 text-sm text-slate-500">Your personal and professional information, all in one place.</p>
           </div>
-          <div className="hdr-btns [display:flex] [gap:9px] [flex-wrap:wrap] [align-items:flex-start]">
-            {!isEditing ? (
-              <button className="btn-edit [display:inline-flex] [align-items:center] [gap:7px] [background:linear-gradient(135deg,#14b8a6,#009788)] [color:#fff] [border:none] [border-radius:14px] [padding:10px_18px] [font-family:'DM_Sans',sans-serif] [font-size:13px] [font-weight:600] [cursor:pointer] [transition:all_.2s] [box-shadow:0_4px_14px_rgba(13,148,136,.28)] [white-space:nowrap] hover:[transform:translateY(-1px)] hover:[box-shadow:0_6px_20px_rgba(13,148,136,.38)]" onClick={() => setIsEditing(true)}>
-                <FiEdit3 className="text-sm"/>Edit Profile
-              </button>
-            ) : (
+          {/* <div className="flex flex-wrap gap-2">
+            {isEditing ? (
               <>
-                <button className="btn-save [display:inline-flex] [align-items:center] [gap:7px] [background:linear-gradient(135deg,#14b8a6,#009788)] [color:#fff] [border:none] [border-radius:14px] [padding:10px_18px] [font-family:'DM_Sans',sans-serif] [font-size:13px] [font-weight:600] [cursor:pointer] [transition:all_.2s] [box-shadow:0_4px_14px_rgba(13,148,136,.28)] [white-space:nowrap] hover:[transform:translateY(-1px)]" onClick={handleSave}>
-                  <FiSave className="text-sm"/>Save Changes
-                </button>
-                <button className="btn-cancel [display:inline-flex] [align-items:center] [gap:7px] [background:#ffffff] [color:#007a6e] [border:1.5px_solid_#99f6e4] [border-radius:14px] [padding:9px_16px] [font-family:'DM_Sans',sans-serif] [font-size:13px] [font-weight:600] [cursor:pointer] [transition:all_.2s] [white-space:nowrap] hover:[background:#f0fdfa]" onClick={handleCancel}>
-                  <FiX className="text-sm"/>Cancel
-                </button>
+                <button onClick={handleCancel} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"><FiX /> Cancel</button>
+                <button onClick={handleSave} className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"><FiSave /> Save Changes</button>
               </>
+            ) : (
+              <button onClick={() => setIsEditing(true)} className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"><FiEdit3 /> Edit Profile</button>
             )}
-          </div>
-        </div>
+          </div> */}
+        </header>
 
-        <div className="layout-grid [display:grid] [grid-template-columns:1fr] [gap:18px] min-[1024px]:[grid-template-columns:280px_1fr] min-[1024px]:[gap:22px] min-[1024px]:[align-items:start]">
-
-          {/* Profile sidebar */}
-          <div>
-            <div className="card profile-card [background:#ffffff] [border-radius:20px] [box-shadow:0_4px_16px_rgba(13,148,136,.10),0_2px_6px_rgba(13,148,136,.06)] [border:1px_solid_rgba(20,184,166,.12)] [padding:20px] min-[480px]:[padding:22px_24px] [position:sticky] [top:24px]">
-              <div className="avatar-section [display:flex] [flex-direction:column] [align-items:center] [text-align:center] [padding-bottom:18px] [margin-bottom:18px] [border-bottom:1px_solid_#ccfbf1]">
-                <div className="avatar [width:80px] [height:80px] [border-radius:20px] [background:linear-gradient(135deg,#33ab9f,#007a6e)] [display:flex] [align-items:center] [justify-content:center] [color:#fff] [font-family:'Syne',sans-serif] [font-size:26px] [font-weight:800] [margin-bottom:12px] [box-shadow:0_6px_20px_rgba(13,148,136,.30)] min-[480px]:[width:92px] min-[480px]:[height:92px] min-[480px]:[font-size:30px]">{initials}</div>
-                <p className="profile-name [font-family:'Syne',sans-serif] [font-size:15px] [font-weight:800] [color:#115e59] [margin:0_0_3px]">{profileData.personal.name}</p>
-                <p className="profile-role [font-size:12px] [color:#64748b] [margin:0_0_8px]">{profileData.professional.role}</p>
-                <span className="dept-chip [display:inline-block] [background:#f0fdfa] [color:#007a6e] [border:1px_solid_#99f6e4] [border-radius:20px] [font-size:10px] [font-weight:700] [padding:3px_11px]">{profileData.professional.department}</span>
-              </div>
-
-              {/* Quick stats */}
-              <div className="quick-stats [display:grid] [grid-template-columns:1fr_1fr] [gap:10px] [margin-bottom:14px]">
-                <div className="qs-tile [display:flex] [flex-direction:column] [align-items:center] [padding:11px_8px] [background:#f0fdfa] [border:1px_solid_#ccfbf1] [border-radius:14px] [transition:all_.2s] hover:[transform:translateY(-2px)] hover:[box-shadow:0_4px_16px_rgba(13,148,136,.10),0_2px_6px_rgba(13,148,136,.06)]">
-                  <FiAward className="qs-icon [font-size:15px] [color:#14b8a6] [margin-bottom:4px]"/>
-                  <span className="qs-label [font-size:9px] [color:#94a3b8] [font-weight:600] [text-transform:uppercase] [letter-spacing:.04em] [margin-bottom:2px]">Performance</span>
-                  <span className="qs-val [font-family:'Syne',sans-serif] [font-size:14px] [font-weight:800] [color:#115e59]">92%</span>
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[290px_minmax(0,1fr)] lg:gap-6">
+          <aside className="space-y-5 lg:sticky lg:top-6">
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="h-24 bg-gradient-to-r from-teal-800 via-teal-700 to-emerald-600" />
+              <div className="relative px-5 pb-5 text-center">
+                <div className="mx-auto -mt-11 flex h-[88px] w-[88px] items-center justify-center rounded-2xl border-4 border-white bg-gradient-to-br from-teal-500 to-teal-700 text-2xl font-bold text-white shadow-md">{initials}</div>
+                <h2 className="mt-3 break-words text-lg font-bold text-slate-900">{p.name || "Staff Member"}</h2>
+                <p className="mt-1 text-sm text-slate-500">{pro.role || "Staff"}</p>
+                <span className="mt-3 inline-flex rounded-full border border-teal-100 bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700">{pro.department}</span>
+                <div className="mt-5 flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-4 py-3 text-left">
+                  <div><p className="text-[11px] font-medium text-slate-500">Employee ID</p><p className="mt-1 break-all text-sm font-bold text-slate-800">{p.employeeId || "N/A"}</p></div>
+                  <FiHash className="shrink-0 text-teal-600" size={20} />
                 </div>
-                <div className="qs-tile [display:flex] [flex-direction:column] [align-items:center] [padding:11px_8px] [background:#f0fdfa] [border:1px_solid_#ccfbf1] [border-radius:14px] [transition:all_.2s] hover:[transform:translateY(-2px)] hover:[box-shadow:0_4px_16px_rgba(13,148,136,.10),0_2px_6px_rgba(13,148,136,.06)]">
-                  <FiActivity className="qs-icon [font-size:15px] [color:#14b8a6] [margin-bottom:4px]"/>
-                  <span className="qs-label [font-size:9px] [color:#94a3b8] [font-weight:600] [text-transform:uppercase] [letter-spacing:.04em] [margin-bottom:2px]">Attendance</span>
-                  <span className="qs-val [font-family:'Syne',sans-serif] [font-size:14px] [font-weight:800] [color:#115e59]">95%</span>
-                </div>
-              </div>
-
-              {/* Employee ID */}
-              <div className="emp-id-chip [background:#f0fdfa] [border:1px_solid_#ccfbf1] [border-radius:14px] [padding:10px] [text-align:center] [margin-bottom:14px]">
-                <div className="emp-id-label [font-size:9px] [color:#94a3b8] [font-weight:700] [text-transform:uppercase] [letter-spacing:.06em] [margin-bottom:2px]">Employee ID</div>
-                <div className="emp-id-val [font-family:'Syne',sans-serif] [font-size:15px] [font-weight:800] [color:#007a6e]">{profileData.personal.employeeId}</div>
-              </div>
-
-              {/* Contact info */}
-              <div className="contact-list [display:flex] [flex-direction:column] [gap:9px]">
-                <div className="contact-item [display:flex] [align-items:center] [gap:9px] [font-size:11px] [color:#007a6e]">
-                  <div className="contact-icon-wrap [width:26px] [height:26px] [border-radius:7px] [background:#f0fdfa] [border:1px_solid_#ccfbf1] [display:flex] [align-items:center] [justify-content:center] [color:#14b8a6] [font-size:11px] [flex-shrink:0]"><FiMail /></div>
-                  <span className="contact-text [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap] [font-weight:500]">{profileData.personal.email}</span>
-                </div>
-                <div className="contact-item [display:flex] [align-items:center] [gap:9px] [font-size:11px] [color:#007a6e]">
-                  <div className="contact-icon-wrap [width:26px] [height:26px] [border-radius:7px] [background:#f0fdfa] [border:1px_solid_#ccfbf1] [display:flex] [align-items:center] [justify-content:center] [color:#14b8a6] [font-size:11px] [flex-shrink:0]"><FiPhone /></div>
-                  <span className="contact-text [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap] [font-weight:500]">{profileData.personal.mobile}</span>
-                </div>
-                <div className="contact-item [display:flex] [align-items:center] [gap:9px] [font-size:11px] [color:#007a6e]">
-                  <div className="contact-icon-wrap [width:26px] [height:26px] [border-radius:7px] [background:#f0fdfa] [border:1px_solid_#ccfbf1] [display:flex] [align-items:center] [justify-content:center] [color:#14b8a6] [font-size:11px] [flex-shrink:0]"><FiMapPin /></div>
-                  <span className="contact-text [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap] [font-weight:500]">{profileData.professional.workLocation}</span>
+                <div className={`mt-3 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${profileData.isActive ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
+                  <span className={`h-2 w-2 rounded-full ${profileData.isActive ? "bg-emerald-500" : "bg-red-500"}`} />
+                  {profileData.isActive ? "Active Employee" : "Inactive Employee"}
                 </div>
               </div>
             </div>
-          </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h3 className="mb-4 text-sm font-bold text-slate-900">Contact Details</h3>
+              <div className="space-y-4">
+                <div className="flex min-w-0 items-start gap-3"><span className="rounded-lg bg-teal-50 p-2 text-teal-700"><FiMail /></span><div className="min-w-0"><p className="text-[11px] text-slate-500">Email</p><p className="break-all text-xs font-semibold text-slate-800">{p.email || "Not provided"}</p></div></div>
+                <div className="flex min-w-0 items-start gap-3"><span className="rounded-lg bg-teal-50 p-2 text-teal-700"><FiPhone /></span><div><p className="text-[11px] text-slate-500">Mobile</p><p className="text-xs font-semibold text-slate-800">{p.mobile || "Not provided"}</p></div></div>
+                <div className="flex min-w-0 items-start gap-3"><span className="rounded-lg bg-teal-50 p-2 text-teal-700"><FiMapPin /></span><div><p className="text-[11px] text-slate-500">Work Location</p><p className="text-xs font-semibold text-slate-800">{pro.workLocation}</p></div></div>
+              </div>
+            </div>
+          </aside>
 
-          {/* Detail sections */}
-          <div className="detail-stack [display:flex] [flex-direction:column] [gap:16px]">
-
-            {/* Personal Information */}
-            <Section
-              icon={<FiUser className="text-[12px]"/>}
-              title="Personal Information"
-              badge={
-                <div className="active-badge [display:inline-flex] [align-items:center] [gap:5px] [font-size:10px] [font-weight:700] [color:#059669] [background:#ecfdf5] [border:1px_solid_#a7f3d0] [border-radius:20px] [padding:3px_10px]">
-                  <div className="pulse-dot [width:6px] [height:6px] [border-radius:50%] [background:#34d399] [animation:pulse_1.5s_ease-in-out_infinite]"/>{profileData.isActive ? 'Active' : 'Inactive'}
-                </div>
-              }
-            >
-              <div className="fields-grid [display:grid] [grid-template-columns:1fr] [gap:14px] min-[480px]:[grid-template-columns:1fr_1fr] min-[480px]:[gap:16px]">
-                <Field label="Full Name" value={profileData.personal.name} section="personal" fieldKey="name" readOnly />
-                <Field label="Email" value={profileData.personal.email} section="personal" fieldKey="email" type="email" icon={<FiMail />} readOnly />
-                <Field label="Mobile" value={profileData.personal.mobile} section="personal" fieldKey="mobile" type="tel" icon={<FiPhone />} readOnly />
-                <Field label="Joining Date" value={profileData.personal.joiningDate} section="personal" fieldKey="joiningDate" type="date" readOnly />
-                <ReadField label="Blood Group" value={profileData.personal.bloodGroup} icon={<FiShield />} />
-                <div className="col-span-2 [grid-column:1/-1]">
-                  <Field label="Address" value={profileData.personal.address} section="personal" fieldKey="address" type="textarea" icon={<FiMapPin />} readOnly />
-                </div>
+          <div className="min-w-0 space-y-5">
+            <Section title="Personal Information" description="Your basic employee details" icon={FiUser} right={<span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700"><FiCheckCircle /> Staff Record</span>}>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <InfoField label="Full Name" value={p.name} icon={FiUser} />
+                <InfoField label="Email Address" value={p.email} icon={FiMail} />
+                <InfoField label="Mobile Number" value={p.mobile} icon={FiPhone} />
+                <InfoField label="Joining Date" value={p.joiningDate} icon={FiCalendar} />
+                <InfoField label="Blood Group" value={p.bloodGroup} icon={FiShield} />
+                <InfoField label="Employee ID" value={p.employeeId} icon={FiHash} />
+                <InfoField label="Residential Address" value={p.address} icon={FiMapPin} full />
               </div>
             </Section>
 
-            {/* Professional Information */}
-            <Section icon={<FiBriefcase className="text-[12px]"/>} title="Professional Information">
-              <div className="fields-grid [display:grid] [grid-template-columns:1fr] [gap:14px] min-[480px]:[grid-template-columns:1fr_1fr] min-[480px]:[gap:16px]">
-                <ReadField label="Role" value={profileData.professional.role} />
-                <ReadField label="Department" value={profileData.professional.department} />
-                <ReadField label="Reporting Manager" value={profileData.professional.manager} icon={<FiUser />} />
-                <ReadField label="Join Date" value={profileData.professional.joinDate} icon={<FiCalendar />} />
-                <ReadField label="Work Location" value={profileData.professional.workLocation} icon={<FiMapPin />} />
+            <Section title="Professional Information" description="Your role and reporting details" icon={FiBriefcase}>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <InfoField label="Job Role" value={pro.role} icon={FiBriefcase} />
+                <InfoField label="Department" value={pro.department} icon={FiLayers} />
+                <InfoField label="Reporting Manager" value={pro.manager} icon={FiUser} />
+                <InfoField label="Date of Joining" value={pro.joinDate} icon={FiCalendar} />
+                <InfoField label="Work Location" value={pro.workLocation} icon={FiMapPin} />
+                <InfoField label="Employment Status" value={profileData.isActive ? "Active" : "Inactive"} icon={FiClock} />
               </div>
             </Section>
 
-            {/* Skills + Employment */}
-            <div className="bottom-row [display:grid] [grid-template-columns:1fr] [gap:16px] min-[640px]:[grid-template-columns:1fr_1fr]">
-
-              <Section icon={<FiStar className="text-[12px]"/>} title="Skills & Expertise">
-                <div className="skills-wrap [display:flex] [flex-wrap:wrap] [gap:7px]">
-                  {profileData.skills.map((s, i) => (
-                    <span key={i} className="skill-tag [padding:5px_12px] [background:#f0fdfa] [color:#007a6e] [border:1px_solid_#99f6e4] [border-radius:20px] [font-size:11px] [font-weight:700] [transition:all_.15s] [cursor:default] hover:[background:#ccfbf1]">{s}</span>
+            <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+              <Section title="Skills & Expertise" description="Suggested from your job role" icon={FiStar}>
+                <div className="flex flex-wrap gap-2">
+                  {profileData.skills.map((skill, index) => (
+                    <span key={`${skill}-${index}`} className="rounded-lg border border-teal-100 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800">{skill}</span>
                   ))}
                 </div>
               </Section>
-
-              <Section icon={<FiDollarSign className="text-[12px]"/>} title="Employment Details">
-                <div className="emp-row [display:flex] [align-items:center] [justify-content:space-between] [padding:9px_0] [border-bottom:1px_solid_#f0fdfa] last:[border-bottom:none]">
-                  <span className="emp-key [font-size:11px] [color:#64748b] [font-weight:500]">Salary</span>
-                  <span className="emp-val [font-size:12px] [font-weight:800] [color:#007a6e]">{profileData.employment.salary}</span>
-                </div>
-                <div className="emp-row [display:flex] [align-items:center] [justify-content:space-between] [padding:9px_0] [border-bottom:1px_solid_#f0fdfa] last:[border-bottom:none]">
-                  <span className="emp-key [font-size:11px] [color:#64748b] [font-weight:500]">Bank Account</span>
-                  <span className="emp-val [font-size:12px] [font-weight:800] [color:#007a6e]">{profileData.employment.bankAccount}</span>
-                </div>
-                <div className="emp-row [display:flex] [align-items:center] [justify-content:space-between] [padding:9px_0] [border-bottom:1px_solid_#f0fdfa] last:[border-bottom:none]">
-                  <span className="emp-key [font-size:11px] [color:#64748b] [font-weight:500]">PF Number</span>
-                  <span className="emp-val [font-size:12px] [font-weight:800] [color:#007a6e]">{profileData.employment.pfNumber}</span>
-                </div>
-                <div className="emp-row [display:flex] [align-items:center] [justify-content:space-between] [padding:9px_0] [border-bottom:1px_solid_#f0fdfa] last:[border-bottom:none]">
-                  <span className="emp-key [font-size:11px] [color:#64748b] [font-weight:500]">UAN Number</span>
-                  <span className="emp-val [font-size:12px] [font-weight:800] [color:#007a6e]">{profileData.employment.uanNumber}</span>
-                </div>
-                <div className="emp-row [display:flex] [align-items:center] [justify-content:space-between] [padding:9px_0] [border-bottom:1px_solid_#f0fdfa] last:[border-bottom:none]">
-                  <span className="emp-key [font-size:11px] [color:#64748b] [font-weight:500]">Insurance No.</span>
-                  <span className="emp-val [font-size:12px] [font-weight:800] [color:#007a6e]">{profileData.employment.insuranceNumber}</span>
+              <Section title="Employment Details" description="Payroll and statutory information" icon={FiDollarSign}>
+                <div className="divide-y divide-slate-100">
+                  {[
+                    ["Salary", profileData.employment.salary, FiDollarSign],
+                    ["Bank Account", profileData.employment.bankAccount, FiCreditCard],
+                    ["PF Number", profileData.employment.pfNumber, FiHash],
+                    ["UAN Number", profileData.employment.uanNumber, FiHash],
+                    ["Insurance No.", profileData.employment.insuranceNumber, FiShield],
+                  ].map(([label, value, Icon]) => (
+                    <div key={label} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                      <span className="flex items-center gap-2 text-xs text-slate-500"><Icon className="text-teal-600" /> {label}</span>
+                      <span className="max-w-[55%] break-all text-right text-xs font-semibold text-slate-800">{value}</span>
+                    </div>
+                  ))}
                 </div>
               </Section>
-
             </div>
+            {isEditing && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">Profile editing is not connected to an update API yet. Saving will not modify your server profile.</p>}
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 };
 
