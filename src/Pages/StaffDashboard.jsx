@@ -289,7 +289,7 @@ const StaffPersonalDashboard = () => {
     const failedRequests = results
       .map((result, index) =>
         result.status === "rejected"
-          ? `${labels[index]}: ${result.reason.message || "request failed"}`
+          ? `${labels[index]}: ${result.reason?.message || String(result.reason || "request failed")}`
           : null,
       )
       .filter(Boolean);
