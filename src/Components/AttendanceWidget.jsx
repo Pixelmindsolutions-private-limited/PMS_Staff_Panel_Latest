@@ -92,18 +92,18 @@ const getBreakSeconds = (b, anchorStartMs = null) => {
 
 // =====================================================================
 // DRAG + RESPONSIVE HELPERS
-// Electron: the whole widget is an OS drag region (-webkit-app-region),
-// interactive elements opt out. Browser: pointer-based drag fallback.
+// Only marked headers are drag regions. Browser uses the same handles for its
+// pointer-based drag fallback.
 // =====================================================================
 const isElectron = () =>
   typeof window !== "undefined" && !!window.electronAPI;
 
-// Whole widget is a drag region; interactive elements opt out.
 const WIDGET_CSS = `
-.pms-drag { -webkit-app-region: drag; }
+.pms-drag { -webkit-app-region: no-drag; }
+.pms-drag .pms-drag-handle { -webkit-app-region: drag; }
 .pms-drag button, .pms-drag select, .pms-drag input, .pms-drag textarea,
 .pms-drag label, .pms-drag a, .pms-drag [data-no-drag] {
-  -webkit-app-region: no-drag;
+  -webkit-app-region: no-drag !important;
 }
 `;
 
@@ -128,6 +128,7 @@ const useWebDrag = (enabled) => {
   const onPointerDown = (e) => {
     if (!enabled || e.button > 0) return;
     if (e.target.closest(INTERACTIVE)) return;
+    if (!e.target.closest("[data-drag-handle]")) return;
     const el = ref.current;
     if (!el) return;
     dragRef.current = {
@@ -2211,7 +2212,10 @@ const AttendanceWidget = ({
       <div className="fixed inset-0 z-[60] flex items-center justify-center p-1.5 pointer-events-none">
         <div className="pointer-events-auto w-full max-w-[400px] max-h-full bg-white rounded-2xl border border-teal-200 shadow-2xl flex flex-col overflow-hidden">
           {/* Header (drag handle) */}
-          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 shrink-0">
+          <div
+            data-drag-handle
+            className="pms-drag-handle flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 shrink-0"
+          >
             <div className="min-w-0">
               <h3 className="font-syne font-extrabold text-[#063330] text-sm sm:text-base leading-tight">
                 Delay Requests
@@ -2592,50 +2596,52 @@ const AttendanceWidget = ({
       >
         <style>{WIDGET_CSS}</style>
 
-        {/* Left: Logo and Status */}
-        <div className="flex items-center gap-2 min-w-0 shrink-0">
-          <img
-            src="/pms_logo.png"
-            alt="PMS"
-            className="w-8 h-8 object-contain shrink-0"
-          />
+        <div data-drag-handle className="pms-drag-handle flex items-center gap-2 min-w-0 flex-1">
+          {/* Left: Logo and Status */}
+          <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <img
+              src="/pms_logo.png"
+              alt="PMS"
+              className="w-8 h-8 object-contain shrink-0"
+            />
 
-          <div className="flex flex-col min-w-0">
-            <span className="text-[11px] font-extrabold text-teal-900 whitespace-nowrap">
-              PixelmindSolutions
+            <div className="flex flex-col min-w-0">
+              <span className="text-[11px] font-extrabold text-teal-900 whitespace-nowrap">
+                PixelmindSolutions
+              </span>
+
+              <span className="flex items-center gap-1 text-[9px] font-bold text-teal-600">
+                <span className="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse" />
+                Working
+              </span>
+            </div>
+          </div>
+
+          {/* Center: Clock */}
+          <div className="flex flex-col items-center justify-center min-w-0 flex-1">
+            <span className="hidden min-[420px]:block text-[9px] font-semibold text-slate-400 uppercase tracking-wider">
+              Current Time
             </span>
 
-            <span className="flex items-center gap-1 text-[9px] font-bold text-teal-600">
-              <span className="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse" />
-              Working
+            <span className="text-sm font-extrabold text-slate-800 tabular-nums whitespace-nowrap">
+              {currentTime.toLocaleTimeString("en-US", {
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+              })}
             </span>
           </div>
-        </div>
 
-        {/* Center: Clock */}
-        <div className="flex flex-col items-center justify-center min-w-0 flex-1">
-          <span className="hidden min-[420px]:block text-[9px] font-semibold text-slate-400 uppercase tracking-wider">
-            Current Time
-          </span>
+          {/* Working Time */}
+          <div className="flex flex-col items-center justify-center shrink-0 px-2 border-l border-slate-100">
+            <span className="text-[9px] font-semibold text-slate-400 whitespace-nowrap">
+              Working Time
+            </span>
 
-          <span className="text-sm font-extrabold text-slate-800 tabular-nums whitespace-nowrap">
-            {currentTime.toLocaleTimeString("en-US", {
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-            })}
-          </span>
-        </div>
-
-        {/* Working Time */}
-        <div className="flex flex-col items-center justify-center shrink-0 px-2 border-l border-slate-100">
-          <span className="text-[9px] font-semibold text-slate-400 whitespace-nowrap">
-            Working Time
-          </span>
-
-          <span className="text-sm font-extrabold text-teal-700 tabular-nums whitespace-nowrap">
-            {formatSecToHMS(workingSeconds)}
-          </span>
+            <span className="text-sm font-extrabold text-teal-700 tabular-nums whitespace-nowrap">
+              {formatSecToHMS(workingSeconds)}
+            </span>
+          </div>
         </div>
 
         {/* Expand Button */}
@@ -2668,7 +2674,10 @@ const AttendanceWidget = ({
       {activeSeparateCard === "lunch" && (
         <div className="bg-white rounded-2xl border border-[#00a99d] shadow-xl p-4 sm:p-6 max-w-[520px] w-full mx-auto relative overflow-x-hidden animate-slide-in font-sans">
           {/* Header */}
-          <div className="flex justify-between items-center pb-2 sm:pb-3 mb-3 sm:mb-4">
+          <div
+            data-drag-handle
+            className="pms-drag-handle flex justify-between items-center pb-2 sm:pb-3 mb-3 sm:mb-4"
+          >
             <div className="flex items-center justify-center gap-2 min-w-0">
               <div className="w-12 h-12 sm:w-16 sm:h-16 bg-white flex items-center justify-center p-1 overflow-hidden shrink-0">
                 <img
@@ -2763,7 +2772,10 @@ const AttendanceWidget = ({
       {/* ============================================================== */}
       {activeSeparateCard === "tea" && (
         <div className="bg-white rounded-2xl border border-[#00a99d] shadow-xl p-4 sm:p-6 max-w-[520px] w-full mx-auto relative overflow-x-hidden animate-slide-in font-sans">
-          <div className="flex justify-between items-center pb-2 sm:pb-3 mb-3 sm:mb-4">
+          <div
+            data-drag-handle
+            className="pms-drag-handle flex justify-between items-center pb-2 sm:pb-3 mb-3 sm:mb-4"
+          >
             <div className="flex items-center justify-center gap-2 min-w-0">
               <div className="w-12 h-12 sm:w-16 sm:h-16 bg-white flex items-center justify-center p-1 overflow-hidden shrink-0">
                 <img
@@ -2856,7 +2868,10 @@ const AttendanceWidget = ({
       {activeSeparateCard === null && (
         <div className="bg-white rounded-[clamp(18px,2.5vw,28px)] border border-slate-200/90 shadow-[0_12px_35px_rgba(1,87,84,0.08)] p-3 min-[481px]:p-[clamp(14px,2.2vw,32px)] w-full max-w-[520px] mx-auto overflow-hidden relative overflow-visible transition-all font-sans">
           {!(punchStatus === "in" || punchStatus === "break") && (
-            <div className="flex flex-wrap justify-between items-center gap-2 mb-2.5 pb-2 border-b border-slate-100">
+            <div
+              data-drag-handle
+              className="pms-drag-handle flex flex-wrap justify-between items-center gap-2 mb-2.5 pb-2 border-b border-slate-100"
+            >
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center p-1 shadow-xs overflow-hidden shrink-0">
                   <img
@@ -2899,7 +2914,10 @@ const AttendanceWidget = ({
               </div>
 
               {/* Logo */}
-              <div className="flex justify-center items-center pt-1 px-10 sm:px-14">
+              <div
+                data-drag-handle
+                className="pms-drag-handle flex justify-center items-center pt-1 px-10 sm:px-14"
+              >
                 <img
                   src="/pms_logo_long_dark.png"
                   alt="Pixelmind Solutions"
