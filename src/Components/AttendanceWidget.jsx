@@ -484,11 +484,7 @@ const AttendanceWidget = ({
   };
 
   const handleMaximizeOrToggle = () => {
-    if (isCardMinimized) {
-      setIsCardMinimized(false);
-    } else {
-      setIsCardMinimized(true);
-    }
+    setIsCardMinimized((minimized) => !minimized);
   };
 
   const resetAttendanceSession = useCallback(() => {
@@ -545,8 +541,7 @@ const AttendanceWidget = ({
     onLogout?.();
   };
 
-  // Surface the existing idle modal once when it opens, even if minimized.
-  // This does not enable permanent always-on-top behavior.
+  // Keep the idle warning above other windows until it is dismissed.
   const idleAlertWasVisibleRef = useRef(false);
   useEffect(() => {
     const visible = showIdleModal && punchStatus === "in";
@@ -557,6 +552,13 @@ const AttendanceWidget = ({
     }
     idleAlertWasVisibleRef.current = visible;
   }, [showIdleModal, punchStatus]);
+
+  useEffect(
+    () => () => {
+      window.electronAPI?.hideIdleAlert?.();
+    },
+    [],
+  );
 
   // Dynamically fit the Electron window to the current card's content.
   // Minimized and Delay panel use fixed sizes; everything else measures the
@@ -2104,11 +2106,17 @@ const AttendanceWidget = ({
   };
 
   const renderWindowButtons = () => (
-    <div className="flex items-center gap-1 bg-[#f8fafc] border border-slate-200 rounded-xl p-1 shrink-0">
+    <div
+      data-no-drag
+      className="flex items-center gap-1 bg-[#f8fafc] border border-slate-200 rounded-xl p-1 shrink-0"
+    >
       <button
         type="button"
         onClick={handleMinimize}
         title="Minimize"
+        aria-label="Minimize attendance widget"
+        data-no-drag
+        style={{ WebkitAppRegion: "no-drag" }}
         className="w-6 h-6 rounded-lg border border-amber-400 bg-amber-50/50 hover:bg-amber-100 flex items-center justify-center text-amber-600 font-bold transition-all cursor-pointer shadow-xs"
       >
         <span className="w-2.5 h-[2px] bg-amber-600 rounded-full block"></span>
@@ -2117,6 +2125,9 @@ const AttendanceWidget = ({
         type="button"
         onClick={handleMaximizeOrToggle}
         title={isCardMinimized ? "Maximize / Expand" : "Compact Mode"}
+        aria-label={isCardMinimized ? "Expand attendance widget" : "Compact attendance widget"}
+        data-no-drag
+        style={{ WebkitAppRegion: "no-drag" }}
         className="w-6 h-6 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600 transition-all cursor-pointer shadow-xs"
       >
         <span className="w-2.5 h-2.5 border-[1.5px] border-slate-600 rounded-[2px] block"></span>
@@ -2132,6 +2143,8 @@ const AttendanceWidget = ({
         onClick={handleLogout}
         title="Log out"
         aria-label="Log out"
+        data-no-drag
+        style={{ WebkitAppRegion: "no-drag" }}
         className="w-6 h-6 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center transition-all cursor-pointer"
       >
         <FiLogOut size={13} />
@@ -2631,6 +2644,9 @@ const AttendanceWidget = ({
           type="button"
           onClick={handleMaximizeOrToggle}
           title="Expand Attendance Widget"
+          aria-label="Expand attendance widget"
+          data-no-drag
+          style={{ WebkitAppRegion: "no-drag" }}
           className="w-8 h-8 shrink-0 rounded-lg border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-300 text-slate-600 hover:text-teal-700 flex items-center justify-center transition-all cursor-pointer"
         >
           <FiExternalLink size={15} />

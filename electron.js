@@ -9,13 +9,8 @@ let fallbackServer = null;
 let isCompact = false;
 let keyboardActivityHook = null;
 let latestSyncRequest = 0;
-let idleAlertTimeout = null;
 
 function clearIdleAlertTopmost() {
-  if (idleAlertTimeout) {
-    clearTimeout(idleAlertTimeout);
-    idleAlertTimeout = null;
-  }
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.setAlwaysOnTop(false);
   }
@@ -231,6 +226,7 @@ async function createWindow() {
     alwaysOnTop: false, // Normal Alt+Tab stacking; foreground only for an idle alert
     resizable: false, // Prevents stretching
     maximizable: false, // Disables maximize to full screen
+    minimizable: true,
     closable: false, // Disables closing the window so employees cannot close it
     frame: false, // Frameless floating card
     transparent: true, // Wallpaper visible around the card
@@ -285,7 +281,6 @@ async function createWindow() {
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
-  mainWindow.on("blur", clearIdleAlertTopmost);
 }
 
 // Single instance lock: prevent duplicate instances conflicting
@@ -378,13 +373,12 @@ if (!gotTheLock) {
     resizeWidget(540, isCompact ? 75 : 420);
   });
 
-  // Briefly raise the idle alert without taking focus from the active app.
+  // Keep the idle warning visible until the renderer dismisses it.
   ipcMain.on("window-show-idle-alert", () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     clearIdleAlertTopmost();
     mainWindow.setAlwaysOnTop(true);
-    mainWindow.showInactive();
-    idleAlertTimeout = setTimeout(clearIdleAlertTopmost, 5000);
+    focusWidgetWindow();
   });
 
   ipcMain.on("window-hide-idle-alert", () => {
