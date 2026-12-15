@@ -19,6 +19,7 @@ import {
   FiFileText,
   FiRefreshCw,
   FiTrash2,
+  FiLogOut,
 } from "react-icons/fi";
 
 const API_BASE_CANDIDATES = ["https://pmsbackend.pixelmindsolutions.com/api"];
@@ -33,19 +34,20 @@ export const getStoredStaffDetails = () => {
     if (rawSession) {
       const parsed = JSON.parse(rawSession);
       if (parsed?.token && parsed?.user) {
-        try {
-          sessionStorage.setItem("staffDetails", rawSession);
-        } catch (_) {}
         return parsed;
       }
     }
   } catch (_) {}
 
+  // Fallback: login done in another window of the same origin.
   try {
-    const rawLocal = sessionStorage.getItem("staffDetails");
+    const rawLocal = localStorage.getItem("staffDetails");
     if (rawLocal) {
       const parsed = JSON.parse(rawLocal);
       if (parsed?.token && parsed?.user) {
+        try {
+          sessionStorage.setItem("staffDetails", rawLocal);
+        } catch (_) {}
         return parsed;
       }
     }
@@ -86,6 +88,110 @@ const getBreakSeconds = (b, anchorStartMs = null) => {
   if (b?.duration != null)
     return Math.max(0, Math.round(Number(b.duration) * 60));
   return 0;
+};
+
+// =====================================================================
+// DRAG + RESPONSIVE HELPERS
+// Electron: the whole widget is an OS drag region (-webkit-app-region),
+// interactive elements opt out. Browser: pointer-based drag fallback.
+// =====================================================================
+const isElectron = () =>
+  typeof window !== "undefined" && !!window.electronAPI;
+
+// Whole widget is a drag region; interactive elements opt out.
+const WIDGET_CSS = `
+.pms-drag { -webkit-app-region: drag; }
+.pms-drag button, .pms-drag select, .pms-drag input, .pms-drag textarea,
+.pms-drag label, .pms-drag a, .pms-drag [data-no-drag] {
+  -webkit-app-region: no-drag;
+}
+`;
+
+const INTERACTIVE = "button,select,input,textarea,label,a,[data-no-drag]";
+const POS_KEY = "pms_widget_pos";
+
+// Browser fallback (Electron uses the OS drag region instead).
+// Uses left/top, not transform, so position:fixed modals keep working.
+const useWebDrag = (enabled) => {
+  const ref = useRef(null);
+  const dragRef = useRef(null);
+  const posRef = useRef({ x: 0, y: 0 });
+  const [pos, setPos] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(POS_KEY)) || { x: 0, y: 0 };
+    } catch (_) {
+      return { x: 0, y: 0 };
+    }
+  });
+  posRef.current = pos;
+
+  const onPointerDown = (e) => {
+    if (!enabled || e.button > 0) return;
+    if (e.target.closest(INTERACTIVE)) return;
+    const el = ref.current;
+    if (!el) return;
+    dragRef.current = {
+      sx: e.clientX,
+      sy: e.clientY,
+      ox: posRef.current.x,
+      oy: posRef.current.y,
+      rect: el.getBoundingClientRect(),
+    };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+
+  const onPointerMove = (e) => {
+    const d = dragRef.current;
+    if (!d) return;
+    const dx = Math.min(
+      Math.max(e.clientX - d.sx, -d.rect.left),
+      window.innerWidth - d.rect.right,
+    );
+    const dy = Math.min(
+      Math.max(e.clientY - d.sy, -d.rect.top),
+      window.innerHeight - d.rect.bottom,
+    );
+    setPos({ x: d.ox + dx, y: d.oy + dy });
+  };
+
+  const endDrag = () => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    try {
+      sessionStorage.setItem(POS_KEY, JSON.stringify(posRef.current));
+    } catch (_) {}
+  };
+
+  // If the browser shrinks and the widget ends up off-screen, bring it back.
+  useEffect(() => {
+    if (!enabled) return;
+    const onResize = () => {
+      const el = ref.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (
+        r.right > window.innerWidth ||
+        r.bottom > window.innerHeight ||
+        r.left < 0 ||
+        r.top < 0
+      ) {
+        setPos({ x: 0, y: 0 });
+      }
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [enabled]);
+
+  return {
+    ref,
+    style: enabled
+      ? { position: "relative", left: pos.x, top: pos.y, touchAction: "none" }
+      : undefined,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp: endDrag,
+    onPointerCancel: endDrag,
+  };
 };
 
 // =====================================================================
@@ -263,7 +369,15 @@ const buildDelayGroups = (sessions, requests) => {
   return groups;
 };
 
-const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
+const AttendanceWidget = ({
+  isStandalonePopup = false,
+  onClose,
+  onLogout,
+}) => {
+  // Drag (browser fallback) + root ref used for auto-fitting the window.
+  const dragProps = useWebDrag(!isElectron());
+  const rootRef = dragProps.ref;
+
   const [staffDetails, setStaffDetails] = useState(null);
   const [employeeId, setEmployeeId] = useState("");
   const [authToken, setAuthToken] = useState("");
@@ -350,6 +464,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
   const [delayReqLoading, setDelayReqLoading] = useState(false);
   const [delayReqSessions, setDelayReqSessions] = useState([]);
   const [delayReqList, setDelayReqList] = useState([]);
+  const [delayReqPage, setDelayReqPage] = useState(1);
   const [delayReqSummary, setDelayReqSummary] = useState(null);
   const [delayReqSelected, setDelayReqSelected] = useState([]);
   const [delayReqPickerOpen, setDelayReqPickerOpen] = useState(false);
@@ -376,6 +491,60 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
     }
   };
 
+  const resetAttendanceSession = useCallback(() => {
+    statusRefreshRequestRef.current += 1;
+    setStaffDetails(null);
+    setEmployeeId("");
+    setAuthToken("");
+    setPunchStatus("out");
+    setBreakInfo(null);
+    setWorkingSeconds(0);
+    setDelaySeconds(0);
+    setIsCurrentlyIdle(false);
+    isCurrentlyIdleRef.current = false;
+    setActiveSeparateCard(null);
+    setScheduledBreakRunning(false);
+    setScheduledBreakElapsed(0);
+    setScheduledBreakRemaining(0);
+    setShowIdleModal(false);
+    setShowLunchFinished(false);
+    setShowTeaFinished(false);
+    setShowEndConfirm(false);
+    setDelayReqPage(1);
+    setIsCardMinimized(false);
+  }, []);
+
+  const onLogoutRef = useRef(onLogout);
+  onLogoutRef.current = onLogout;
+
+  const handleLogout = async () => {
+    try {
+      const sessionKeys = [];
+      for (let index = 0; index < sessionStorage.length; index += 1) {
+        const key = sessionStorage.key(index);
+        if (
+          key === "staffDetails" ||
+          key === "token" ||
+          key === "employeeId" ||
+          key?.startsWith("pms_")
+        ) {
+          sessionKeys.push(key);
+        }
+      }
+      sessionKeys.forEach((key) => sessionStorage.removeItem(key));
+      localStorage.removeItem("staffDetails");
+      await window.electronAPI?.clearPersistedAuth?.();
+    } catch (logoutError) {
+      console.error("Unable to clear attendance widget session:", logoutError);
+      setError("Unable to clear the saved login. Please try logging out again.");
+      return;
+    }
+
+    resetAttendanceSession();
+    broadcastSync("AUTH_CLEARED");
+    onLogout?.();
+  };
+
   // Surface the existing idle modal once when it opens, even if minimized.
   // This does not enable permanent always-on-top behavior.
   const idleAlertWasVisibleRef = useRef(false);
@@ -383,43 +552,64 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
     const visible = showIdleModal && punchStatus === "in";
     if (visible && !idleAlertWasVisibleRef.current) {
       window.electronAPI?.showIdleAlert?.();
+    } else if (!visible && idleAlertWasVisibleRef.current) {
+      window.electronAPI?.hideIdleAlert?.();
     }
     idleAlertWasVisibleRef.current = visible;
   }, [showIdleModal, punchStatus]);
 
-  // Dynamically adapt Electron window height based on current card view
-  // Dynamically resize Electron window
+  // Dynamically fit the Electron window to the current card's content.
+  // Minimized and Delay panel use fixed sizes; everything else measures the
+  // rendered card so wrapped text never gets clipped.
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    const api = typeof window !== "undefined" ? window.electronAPI : null;
+    if (!api?.setSize) return;
 
-    if (window.electronAPI?.setSize) {
-      if (isCardMinimized) {
-        window.electronAPI.setSize(540, 75);
-      } else if (delayReqOpen) {
-        // delay request panel needs more room than the dashboard
-        window.electronAPI.setSize(540, 660);
-      } else if (punchStatus === "out") {
-        window.electronAPI.setSize(540, 420);
-      } else if (
-        activeSeparateCard === "lunch" ||
-        activeSeparateCard === "tea"
-      ) {
-        const showFinishedBanner =
-          (activeSeparateCard === "lunch" && showLunchFinished) ||
-          (activeSeparateCard === "tea" && showTeaFinished);
-
-        window.electronAPI.setSize(540, showFinishedBanner ? 500 : 420);
-      } else {
-        window.electronAPI.setSize(540, 420);
-      }
+    if (isCardMinimized) {
+      api.setSize(540, 75);
+      return;
     }
+    if (delayReqOpen) {
+      api.setSize(420, 540);
+      return;
+    }
+
+    const el = rootRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+
+    let raf = 0;
+    let last = 0;
+    const fit = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const maxH = (window.screen?.availHeight || 900) - 40;
+        const h = Math.min(
+          Math.max(Math.ceil(el.scrollHeight) + 2, 75),
+          maxH,
+        );
+        if (Math.abs(h - last) > 1) {
+          last = h;
+          api.setSize(540, h);
+        }
+      });
+    };
+
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(raf);
+    };
   }, [
-    punchStatus,
     isCardMinimized,
+    delayReqOpen,
+    punchStatus,
     activeSeparateCard,
     showLunchFinished,
     showTeaFinished,
-    delayReqOpen,
+    error,
+    rootRef,
   ]);
 
   // Refs for tracking activity & sync
@@ -437,7 +627,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
   const idleStartedAtRef = useRef(null);
   const reportDelayRef = useRef(null);
 
-  // ===== NEW: absolute timestamp anchors for break timers =====
+  // ===== Absolute timestamp anchors for break timers =====
   // These are the source of truth for break timing. All break display
   // values are derived from these on every tick and on every resume event.
   const scheduledBreakStartMsRef = useRef(null); // Date.now() of break start
@@ -446,7 +636,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
   const manualBreakEndMsRef = useRef(null); // personal/meeting end
   const finishedNoticeShownRef = useRef(false); // guard duplicate toasts
 
-  // ===== NEW: guard so we never fire two /end-break requests at once =====
+  // ===== Guard so we never fire two /end-break requests at once =====
   const finishingBreakRef = useRef(false);
   const [isFinishingBreak, setIsFinishingBreak] = useState(false);
 
@@ -573,7 +763,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
     [apiCall],
   );
 
-  // ===== NEW: recompute all break display values from timestamps =====
+  // ===== Recompute all break display values from timestamps =====
   // This is idempotent and safe to call many times per second. It reads
   // absolute timestamps (anchored from the backend's startTime /
   // expectedEndTime) so a paused or throttled setInterval, a sleeping
@@ -807,7 +997,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
                   const scheduledType = breakType.includes("lunch")
                     ? "lunch"
                     : "tea";
-                  // ===== NEW: seed absolute anchors from backend =====
+                  // Seed absolute anchors from backend
                   const startMs = currentBreak.startTime
                     ? new Date(currentBreak.startTime).getTime()
                     : Date.now();
@@ -844,7 +1034,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
                     else setShowTeaFinished(true);
                   }
                 } else {
-                  // ===== NEW: manual break restored from backend =====
+                  // Manual break restored from backend
                   const startMs = currentBreak.startTime
                     ? new Date(currentBreak.startTime).getTime()
                     : Date.now();
@@ -918,10 +1108,12 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
 
       try {
         sessionStorage.setItem("staffDetails", JSON.stringify(newDetails));
-        sessionStorage.setItem("staffDetails", JSON.stringify(newDetails));
       } catch (error) {
         console.error("Unable to save staff details:", error);
       }
+      try {
+        localStorage.setItem("staffDetails", JSON.stringify(newDetails));
+      } catch (_) {}
 
       setStaffDetails(newDetails.user);
       setEmployeeId(nextEmployeeId);
@@ -973,6 +1165,11 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
       syncChannelRef.current = channel;
       channel.onmessage = (event) => {
         const { type } = event.data || {};
+        if (type === "AUTH_CLEARED") {
+          resetAttendanceSession();
+          onLogoutRef.current?.();
+          return;
+        }
         if (type === "STATE_UPDATED") {
           const d = syncStoredStaff();
           if (d) refreshStatus(d.token, d.user.employeeId);
@@ -983,6 +1180,11 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
     // Login/logout done in another window of the same origin.
     const onStorage = (e) => {
       if (e.key && e.key !== "staffDetails") return;
+      if (e.key === "staffDetails" && !e.newValue) {
+        resetAttendanceSession();
+        onLogoutRef.current?.();
+        return;
+      }
       const d = syncStoredStaff();
       if (d) refreshStatus(d.token, d.user.employeeId);
     };
@@ -994,7 +1196,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
       if (heartbeatIntervalRef.current)
         clearInterval(heartbeatIntervalRef.current);
     };
-  }, [refreshStatus]);
+  }, [refreshStatus, resetAttendanceSession]);
 
   // Detect local and global mouse/keyboard activity.
   // Resume idle only after the server confirms it.
@@ -1076,7 +1278,6 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
       "wheel",
       "touchstart",
       "pointerdown",
-      "mousemove",
       "mouseup",
       "auxclick",
       "contextmenu",
@@ -1153,7 +1354,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
         }
       }
 
-      // ===== NEW: always recompute break timers from timestamps =====
+      // Always recompute break timers from timestamps.
       // Do NOT increment counter state. setInterval may fire zero or one
       // times across a sleep; only absolute timestamps are reliable.
       recalcBreakTimers();
@@ -1193,7 +1394,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
     recalcBreakTimers,
   ]);
 
-  // ===== NEW: recompute on resume from sleep / screen-off / visibility / focus =====
+  // Recompute on resume from sleep / screen-off / visibility / focus
   useEffect(() => {
     const onResume = () => {
       // Recompute locally first so the UI is correct instantly, then re-sync
@@ -1242,7 +1443,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
           (Date.now() - lastActivityTimeRef.current) / 1000;
         await apiCall("/work-session/heartbeat", "POST", {
           employeeId,
-          isIdle: currentActiveSec >= 30,
+          isIdle: currentActiveSec >= 120,
           activityType: "heartbeat",
           delaySeconds: delaySecondsRef.current,
         });
@@ -1422,7 +1623,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
         reason: type,
       });
 
-      // ===== NEW: anchor to backend timestamps =====
+      // Anchor to backend timestamps
       const br = res?.data?.currentBreak || res?.data?.break || null;
       const startMs = br?.startTime
         ? new Date(br.startTime).getTime()
@@ -1550,7 +1751,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
         reason: normalizedType,
       });
 
-      // ===== NEW: anchor to backend timestamps =====
+      // Anchor to backend timestamps
       const br = res?.data?.currentBreak || res?.data?.break || null;
       const startMs = br?.startTime
         ? new Date(br.startTime).getTime()
@@ -1742,6 +1943,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
     setDelayReqError("");
     setDelayReqSuccess("");
     setDelayReqSelected([]);
+    setDelayReqPage(1);
     setDelayReqPickerOpen(false);
     setDelayReqCancelId(null);
     setDelayReqOpen(true);
@@ -1902,9 +2104,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
   };
 
   const renderWindowButtons = () => (
-    <div
-      className="flex items-center gap-1 bg-[#f8fafc] border border-slate-200 rounded-xl p-1 shrink-0 [-webkit-app-region:no-drag]"
-    >
+    <div className="flex items-center gap-1 bg-[#f8fafc] border border-slate-200 rounded-xl p-1 shrink-0">
       <button
         type="button"
         onClick={handleMinimize}
@@ -1921,8 +2121,22 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
       >
         <span className="w-2.5 h-2.5 border-[1.5px] border-slate-600 rounded-[2px] block"></span>
       </button>
+      {renderLogoutButton()}
     </div>
   );
+
+  const renderLogoutButton = () =>
+    authToken ? (
+      <button
+        type="button"
+        onClick={handleLogout}
+        title="Log out"
+        aria-label="Log out"
+        className="w-6 h-6 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center transition-all cursor-pointer"
+      >
+        <FiLogOut size={13} />
+      </button>
+    ) : null;
 
   // Shared responsive error banner
   const renderError = (extraClass = "mb-2") =>
@@ -1972,16 +2186,19 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
     if (!delayReqOpen) return null;
 
     const hasSelection = selectedDelayOptions.length > 0;
+    const pageSize = 5;
+    const pageCount = Math.max(1, Math.ceil(delayReqList.length / pageSize));
+    const currentPage = Math.min(delayReqPage, pageCount);
+    const pageRequests = delayReqList.slice(
+      (currentPage - 1) * pageSize,
+      currentPage * pageSize,
+    );
 
     return (
-      <div
-        className="fixed inset-0 z-[60] bg-teal-950/60 backdrop-blur-sm flex items-center justify-center p-2 [-webkit-app-region:no-drag]"
-      >
-        <div
-          className="w-full max-w-[520px] max-h-full bg-white rounded-2xl border border-teal-100 shadow-2xl flex flex-col overflow-hidden [-webkit-app-region:no-drag]"
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-100 shrink-0">
+      <div className="fixed inset-0 z-[60] flex items-center justify-center p-1.5 pointer-events-none">
+        <div className="pointer-events-auto w-full max-w-[400px] max-h-full bg-white rounded-2xl border border-teal-200 shadow-2xl flex flex-col overflow-hidden">
+          {/* Header (drag handle) */}
+          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 shrink-0">
             <div className="min-w-0">
               <h3 className="font-syne font-extrabold text-[#063330] text-sm sm:text-base leading-tight">
                 Delay Requests
@@ -2014,8 +2231,8 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
             </div>
           </div>
 
-          {/* Body */}
-          <div className="overflow-y-auto p-3 space-y-3">
+          {/* Body (keeps its own scroll / hover behaviour) */}
+          <div data-no-drag className="overflow-y-auto p-2.5 space-y-2.5">
             {!employeeId || !authToken ? (
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
                 Please log in to send delay requests.
@@ -2107,7 +2324,10 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
                     </button>
 
                     {delayReqPickerOpen && (
-                      <div className="border-t border-slate-100 max-h-44 overflow-y-auto">
+                      <div
+                        data-no-drag
+                        className="border-t border-slate-100 max-h-32 overflow-y-auto"
+                      >
                         {delayGroups.length === 0 ? (
                           <div className="px-3 py-3 text-[11px] text-slate-400 text-center font-medium">
                             {delayReqLoading
@@ -2204,8 +2424,15 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
 
                 {/* My requests */}
                 <div className="space-y-2">
-                  <div className="text-xs font-extrabold text-[#063330]">
-                    My requests
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-extrabold text-[#063330]">
+                      My requests
+                    </div>
+                    {delayReqList.length > 0 && (
+                      <span className="text-[10px] font-semibold text-slate-400">
+                        {delayReqList.length} total
+                      </span>
+                    )}
                   </div>
 
                   {delayReqList.length === 0 ? (
@@ -2215,73 +2442,110 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
                         : "You have not sent any delay requests yet."}
                     </div>
                   ) : (
-                    delayReqList.map((r) => {
-                      const startMs = new Date(r.startTime).getTime();
-                      const endMs = new Date(r.endTime).getTime();
-                      const typeLabel =
-                        DELAY_REQUEST_TYPES.find(
-                          (t) => t.value === r.requestType,
-                        )?.label || r.requestType;
-                      return (
-                        <div
-                          key={r._id}
-                          className="rounded-xl border border-slate-200 p-2.5 space-y-1"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="text-[11px] font-extrabold text-[#063330] tabular-nums">
-                                {formatDelayLabel(
-                                  startMs,
-                                  endMs,
-                                  r.durationSeconds,
-                                )}
+                    <>
+                      <div
+                        data-no-drag
+                        className="max-h-48 space-y-2 overflow-y-auto pr-1"
+                      >
+                        {pageRequests.map((r) => {
+                          const startMs = new Date(r.startTime).getTime();
+                          const endMs = new Date(r.endTime).getTime();
+                          const typeLabel =
+                            DELAY_REQUEST_TYPES.find(
+                              (t) => t.value === r.requestType,
+                            )?.label || r.requestType;
+                          return (
+                            <div
+                              key={r._id}
+                              className="rounded-xl border border-slate-200 p-2.5 space-y-1"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-extrabold text-[#063330] tabular-nums">
+                                    {formatDelayLabel(
+                                      startMs,
+                                      endMs,
+                                      r.durationSeconds,
+                                    )}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 font-semibold">
+                                    {formatShortDate(r.startTime)}
+                                    {r.requestLabel ? ` - ${r.requestLabel}` : ""}
+                                    {typeLabel ? ` - ${typeLabel}` : ""}
+                                  </div>
+                                </div>
+                                {renderDelayStatusBadge(r.status)}
                               </div>
-                              <div className="text-[10px] text-slate-400 font-semibold">
-                                {formatShortDate(r.startTime)}
-                                {r.requestLabel ? ` - ${r.requestLabel}` : ""}
-                                {typeLabel ? ` - ${typeLabel}` : ""}
-                              </div>
+
+                              <p className="text-[11px] text-slate-600 break-words">
+                                {r.reason}
+                              </p>
+
+                              {r.status === "approved" && (
+                                <p className="text-[10px] font-semibold text-teal-700">
+                                  {formatDelayDuration(r.creditedSeconds)} counted
+                                  as work
+                                </p>
+                              )}
+                              {r.adminComment ? (
+                                <p className="text-[10px] text-slate-500 break-words">
+                                  Admin: {r.adminComment}
+                                </p>
+                              ) : null}
+
+                              {r.status === "pending" && (
+                                <div className="flex justify-end pt-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCancelDelayRequest(r._id)}
+                                    className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                                      delayReqCancelId === r._id
+                                        ? "bg-red-600 border-red-600 text-white"
+                                        : "bg-white border-slate-200 text-slate-600 hover:bg-red-50 hover:text-red-600"
+                                    }`}
+                                  >
+                                    <FiTrash2 size={11} />
+                                    {delayReqCancelId === r._id
+                                      ? "Tap again to cancel"
+                                      : "Cancel request"}
+                                  </button>
+                                </div>
+                              )}
                             </div>
-                            {renderDelayStatusBadge(r.status)}
-                          </div>
+                          );
+                        })}
+                      </div>
 
-                          <p className="text-[11px] text-slate-600 break-words">
-                            {r.reason}
-                          </p>
-
-                          {r.status === "approved" && (
-                            <p className="text-[10px] font-semibold text-teal-700">
-                              {formatDelayDuration(r.creditedSeconds)} counted
-                              as work
-                            </p>
-                          )}
-                          {r.adminComment ? (
-                            <p className="text-[10px] text-slate-500 break-words">
-                              Admin: {r.adminComment}
-                            </p>
-                          ) : null}
-
-                          {r.status === "pending" && (
-                            <div className="flex justify-end pt-0.5">
-                              <button
-                                type="button"
-                                onClick={() => handleCancelDelayRequest(r._id)}
-                                className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
-                                  delayReqCancelId === r._id
-                                    ? "bg-red-600 border-red-600 text-white"
-                                    : "bg-white border-slate-200 text-slate-600 hover:bg-red-50 hover:text-red-600"
-                                }`}
-                              >
-                                <FiTrash2 size={11} />
-                                {delayReqCancelId === r._id
-                                  ? "Tap again to cancel"
-                                  : "Cancel request"}
-                              </button>
-                            </div>
-                          )}
+                      {pageCount > 1 && (
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDelayReqPage(Math.max(1, currentPage - 1))
+                            }
+                            disabled={currentPage === 1}
+                            className="rounded-lg border border-slate-200 px-2.5 py-1 text-[10px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            Previous
+                          </button>
+                          <span className="text-[10px] font-semibold text-slate-500">
+                            Page {currentPage} of {pageCount}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDelayReqPage(
+                                Math.min(pageCount, currentPage + 1),
+                              )
+                            }
+                            disabled={currentPage === pageCount}
+                            className="rounded-lg border border-slate-200 px-2.5 py-1 text-[10px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            Next
+                          </button>
                         </div>
-                      );
-                    })
+                      )}
+                    </>
                   )}
                 </div>
               </>
@@ -2310,14 +2574,13 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
   if (isCardMinimized) {
     return (
       <div
-        className="w-[540px] min-w-[540px] max-w-[540px] h-[75px] mx-auto bg-white border border-slate-200 shadow-md rounded-2xl px-3 flex items-center justify-between gap-2 overflow-hidden font-sans"
-        style={{
-          backgroundColor: "#ffffff",
-          WebkitAppRegion: "no-drag",
-        }}
+        {...dragProps}
+        className="pms-drag w-full min-w-[320px] max-w-[540px] h-[75px] mx-auto bg-white border border-slate-200 shadow-md rounded-2xl px-2 sm:px-3 flex items-center justify-between gap-2 overflow-hidden font-sans select-none"
       >
+        <style>{WIDGET_CSS}</style>
+
         {/* Left: Logo and Status */}
-        <div className="flex items-center gap-2 min-w-0 shrink-0 [-webkit-app-region:drag]">
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
           <img
             src="/pms_logo.png"
             alt="PMS"
@@ -2326,7 +2589,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
 
           <div className="flex flex-col min-w-0">
             <span className="text-[11px] font-extrabold text-teal-900 whitespace-nowrap">
-              Pixelmind
+              PixelmindSolutions
             </span>
 
             <span className="flex items-center gap-1 text-[9px] font-bold text-teal-600">
@@ -2338,7 +2601,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
 
         {/* Center: Clock */}
         <div className="flex flex-col items-center justify-center min-w-0 flex-1">
-          <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider">
+          <span className="hidden min-[420px]:block text-[9px] font-semibold text-slate-400 uppercase tracking-wider">
             Current Time
           </span>
 
@@ -2363,11 +2626,12 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
         </div>
 
         {/* Expand Button */}
+        {renderLogoutButton()}
         <button
           type="button"
           onClick={handleMaximizeOrToggle}
           title="Expand Attendance Widget"
-          className="w-8 h-8 shrink-0 rounded-lg border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-300 text-slate-600 hover:text-teal-700 flex items-center justify-center transition-all cursor-pointer [-webkit-app-region:no-drag]"
+          className="w-8 h-8 shrink-0 rounded-lg border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-300 text-slate-600 hover:text-teal-700 flex items-center justify-center transition-all cursor-pointer"
         >
           <FiExternalLink size={15} />
         </button>
@@ -2376,18 +2640,19 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
   }
 
   return (
-    <div className="relative select-none font-sans w-full min-w-0">
+    <div
+      {...dragProps}
+      className="pms-drag relative select-none font-sans w-full min-w-0"
+    >
+      <style>{WIDGET_CSS}</style>
+
       {/* ============================================================== */}
       {/* 🍱 SEPARATE CARD 1: ACTIVE LUNCH BREAK (1:00 PM - 1:45 PM)     */}
       {/* ============================================================== */}
       {activeSeparateCard === "lunch" && (
-        <div
-          className="bg-white rounded-2xl border border-[#00a99d] shadow-xl p-4 sm:p-6 max-w-[520px] w-full mx-auto relative overflow-y-auto overflow-x-hidden max-h-[85vh] animate-slide-in font-sans bg-white"
-        >
-          {/* Draggable header bar */}
-          <div
-            className="flex justify-center items-center pb-2 sm:pb-3 mb-3 sm:mb-4 [-webkit-app-region:drag]"
-          >
+        <div className="bg-white rounded-2xl border border-[#00a99d] shadow-xl p-4 sm:p-6 max-w-[520px] w-full mx-auto relative overflow-x-hidden animate-slide-in font-sans">
+          {/* Header */}
+          <div className="flex justify-between items-center pb-2 sm:pb-3 mb-3 sm:mb-4">
             <div className="flex items-center justify-center gap-2 min-w-0">
               <div className="w-12 h-12 sm:w-16 sm:h-16 bg-white flex items-center justify-center p-1 overflow-hidden shrink-0">
                 <img
@@ -2397,14 +2662,15 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
                 />
               </div>
               <div className="min-w-0">
-                <h3 className="font-syne font-extrabold text-[#006b67] text-base sm:text-lg leading-tight">
-                  Pixelmind Solutions
+                <h3 className="font-extrabold text-[#006b67] text-base sm:text-lg leading-tight">
+                  Pixelmind
                 </h3>
-                <p className="text-[11px] sm:text-xs font-semibold text-slate-600">
+                <p className="text-[11px] sm:text-xs font-extrabold text-[#006b67]">
                   Solutions Pvt Ltd
                 </p>
               </div>
             </div>
+            {renderWindowButtons()}
           </div>
 
           {/* Clock Display */}
@@ -2434,9 +2700,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
           {renderError("mb-2")}
 
           {/* Action Buttons */}
-          <div
-            className="space-y-2 sticky bottom-0 bg-white pt-1 pb-1 z-10 [-webkit-app-region:no-drag]"
-          >
+          <div className="space-y-2 bg-white pt-1 pb-1 z-10">
             {!scheduledBreakRunning ? (
               <button
                 type="button"
@@ -2482,12 +2746,8 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
       {/* ☕ SEPARATE CARD 2: ACTIVE TEA BREAK (5:00 PM - 5:15 PM)       */}
       {/* ============================================================== */}
       {activeSeparateCard === "tea" && (
-        <div
-          className="bg-white rounded-2xl border border-[#00a99d] shadow-xl p-4 sm:p-6 max-w-[520px] w-full mx-auto relative overflow-y-auto overflow-x-hidden max-h-[85vh] animate-slide-in font-sans bg-white"
-        >
-          <div
-            className="flex justify-center items-center pb-2 sm:pb-3 mb-3 sm:mb-4 [-webkit-app-region:drag]"
-          >
+        <div className="bg-white rounded-2xl border border-[#00a99d] shadow-xl p-4 sm:p-6 max-w-[520px] w-full mx-auto relative overflow-x-hidden animate-slide-in font-sans">
+          <div className="flex justify-between items-center pb-2 sm:pb-3 mb-3 sm:mb-4">
             <div className="flex items-center justify-center gap-2 min-w-0">
               <div className="w-12 h-12 sm:w-16 sm:h-16 bg-white flex items-center justify-center p-1 overflow-hidden shrink-0">
                 <img
@@ -2505,6 +2765,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
                 </p>
               </div>
             </div>
+            {renderWindowButtons()}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 sm:py-3 px-3 mb-3 sm:mb-4 bg-[#fafafa] border border-[#00a99d] rounded-lg shadow-xs">
@@ -2536,13 +2797,10 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
           >
             END WORK DAY
           </button>
-
           {/* Error notification (visible on the break card too) */}
           {renderError("mb-2")}
 
-          <div
-            className="space-y-2 sticky bottom-0 bg-white pt-2 pb-1 z-10 [-webkit-app-region:no-drag]"
-          >
+          <div className="space-y-2 bg-white pt-2 pb-1 z-10">
             {!scheduledBreakRunning ? (
               <button
                 type="button"
@@ -2580,13 +2838,9 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
       {/* 🚀 MAIN CARD: START WORK / WORKING WORKDAY CARD                */}
       {/* ============================================================== */}
       {activeSeparateCard === null && (
-        <div
-          className="bg-white rounded-[clamp(18px,2.5vw,28px)] border border-slate-200/90 shadow-[0_12px_35px_rgba(1,87,84,0.08)] p-3 min-[481px]:p-[clamp(14px,2.2vw,32px)] w-full h-full max-w-[520px] mx-auto overflow-hidden relative overflow-visible transition-all font-sans bg-white"
-        >
+        <div className="bg-white rounded-[clamp(18px,2.5vw,28px)] border border-slate-200/90 shadow-[0_12px_35px_rgba(1,87,84,0.08)] p-3 min-[481px]:p-[clamp(14px,2.2vw,32px)] w-full max-w-[520px] mx-auto overflow-hidden relative overflow-visible transition-all font-sans">
           {!(punchStatus === "in" || punchStatus === "break") && (
-            <div
-              className="flex flex-wrap justify-between items-center gap-2 mb-2.5 pb-2 border-b border-slate-100 [-webkit-app-region:drag]"
-            >
+            <div className="flex flex-wrap justify-between items-center gap-2 mb-2.5 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center p-1 shadow-xs overflow-hidden shrink-0">
                   <img
@@ -2610,9 +2864,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
                 </div>
               </div>
 
-              <div
-                className="flex items-center gap-1.5 sm:gap-2 ml-auto [-webkit-app-region:no-drag]"
-              >
+              <div className="flex items-center gap-1.5 sm:gap-2 ml-auto">
                 {getStatusBadge()}
                 {renderWindowButtons()}
               </div>
@@ -2626,9 +2878,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
           {punchStatus === "in" || punchStatus === "break" ? (
             <div className="flex flex-col gap-2 px-1 pb-1">
               {/* Window Controls */}
-              <div
-                className="absolute right-3 top-3 sm:right-6 sm:top-6 lg:right-8 lg:top-8 z-10 [-webkit-app-region:no-drag]"
-              >
+              <div className="absolute right-3 top-3 sm:right-6 sm:top-6 lg:right-8 lg:top-8 z-10">
                 {renderWindowButtons()}
               </div>
 
@@ -2644,7 +2894,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
               {/* Employee details */}
               <div className="w-full max-w-full self-center -mt-1 rounded-xl border border-[#d9e8e6] bg-[#f8fbfb] px-3 py-2 shadow-sm">
                 <div className="flex min-w-0 items-center justify-between gap-3">
-                  <div className="font-bold">
+                  <div className="font-bold min-w-0">
                     Name:{" "}
                     <span className="min-w-0 truncate text-sm font-bold text-[#00897b] sm:text-base">
                       {staffLabel}
@@ -2676,6 +2926,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
                   <div className="text-xs font-semibold text-slate-600 mb-2 sm:mb-3">
                     Delay{" "}
                     <span
+                      data-no-drag
                       onMouseEnter={() => {
                         isLogoutHoveredRef.current = true;
                         lastActivityTimeRef.current = Date.now();
@@ -2775,7 +3026,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
               </div>
 
               {showBreakConfirm && (
-                <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+                <div className="absolute inset-0 z-[9999] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
                   <div className="w-full max-w-sm bg-white rounded-2xl shadow-2xl p-6 animate-in fade-in zoom-in duration-200">
                     <div className="w-14 h-14 mx-auto mb-4 rounded-full bg-amber-100 flex items-center justify-center">
                       <span className="text-3xl">
@@ -2820,9 +3071,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
             </div>
           ) : (
             /* Punch Status = 'out' */
-            <div
-              className="space-y-2.5 w-full max-w-xl mx-auto [-webkit-app-region:no-drag]"
-            >
+            <div className="space-y-2.5 w-full max-w-xl mx-auto">
               <div className="text-center py-2 px-3 bg-slate-50/70 border border-slate-200 rounded-2xl">
                 <div className="font-syne font-black text-xl sm:text-2xl text-[#063330] tracking-wider tabular-nums leading-none">
                   {currentTime.toLocaleTimeString("en-US", {
@@ -2880,9 +3129,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
 
           {/* ================= STATE 3: MANUAL BREAK RUNNING ================= */}
           {punchStatus === "break" && (
-            <div
-              className="space-y-2 w-full max-w-xl mx-auto px-1 sm:px-3 [-webkit-app-region:no-drag]"
-            >
+            <div className="space-y-2 w-full max-w-xl mx-auto px-1 sm:px-3">
               <div className="bg-white border border-amber-200 rounded-xl p-2.5 sm:p-3 text-center shadow-xs">
                 <div className="text-lg mb-0.5">
                   {breakReason.toLowerCase().includes("meeting") ? "💼" : "☕"}
@@ -2942,9 +3189,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
                 Total Work: {formatSecToHMS(workingSeconds)} • Delay:{" "}
                 {formatSecToHMS(delaySeconds)}
               </div>
-              <div className="mt-3 [-webkit-app-region:no-drag]">
-                {renderDelayRequestButton()}
-              </div>
+              <div className="mt-3">{renderDelayRequestButton()}</div>
             </div>
           )}
         </div>
@@ -2952,7 +3197,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
 
       {/* ================= MODAL: IDLE ALERT ================= */}
       {showIdleModal && punchStatus === "in" && (
-        <div className="fixed inset-0 bg-teal-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+        <div className="absolute inset-0 bg-teal-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl border border-teal-100 shadow-2xl p-4 sm:p-6 w-full max-w-[320px] sm:max-w-sm text-center animate-slide-in">
             <div className="w-12 h-12 sm:w-14 sm:h-14 bg-amber-100 border border-amber-200 rounded-2xl flex items-center justify-center mx-auto mb-2 text-xl">
               ⚠️
@@ -2970,7 +3215,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
               onClick={handleResumeFromIdle}
               className="w-full bg-teal-600 text-white py-2.5 sm:py-3 rounded-xl font-bold shadow-md hover:bg-teal-700 text-xs sm:text-sm"
             >
-              I'm Back to Cart
+              I'm Back
             </button>
           </div>
         </div>
@@ -2978,7 +3223,7 @@ const AttendanceWidget = ({ isStandalonePopup = false, onClose }) => {
 
       {/* ================= MODAL: END CONFIRM ================= */}
       {showEndConfirm && (
-        <div className="fixed inset-0 bg-teal-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+        <div className="absolute inset-0 bg-teal-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl border border-red-100 shadow-2xl p-4 sm:p-6 w-full max-w-[320px] sm:max-w-sm text-center animate-slide-in">
             <div className="w-12 h-12 sm:w-14 sm:h-14 bg-red-100 text-red-600 rounded-2xl flex items-center justify-center mx-auto mb-2 text-xl font-bold">
               🛑

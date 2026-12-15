@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   setHeight: (height) => ipcRenderer.send("window-set-height", height),
   setSize: (width, height) => ipcRenderer.send("window-set-size", width, height),
   showIdleAlert: () => ipcRenderer.send("window-show-idle-alert"),
+  hideIdleAlert: () => ipcRenderer.send("window-hide-idle-alert"),
   onAuthSync: (callback) => {
     const listener = (_event, payload) => callback(payload);
 
@@ -33,4 +34,5 @@ contextBridge.exposeInMainWorld("electronAPI", {
     };
   },
   getPersistedAuth: () => ipcRenderer.invoke("get-persisted-auth"),
+  clearPersistedAuth: () => ipcRenderer.invoke("clear-persisted-auth"),
 });

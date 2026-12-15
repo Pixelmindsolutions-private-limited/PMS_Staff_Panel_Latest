@@ -9,6 +9,17 @@ let fallbackServer = null;
 let isCompact = false;
 let keyboardActivityHook = null;
 let latestSyncRequest = 0;
+let idleAlertTimeout = null;
+
+function clearIdleAlertTopmost() {
+  if (idleAlertTimeout) {
+    clearTimeout(idleAlertTimeout);
+    idleAlertTimeout = null;
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setAlwaysOnTop(false);
+  }
+}
 
 function focusWidgetWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -274,6 +285,7 @@ async function createWindow() {
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
+  mainWindow.on("blur", clearIdleAlertTopmost);
 }
 
 // Single instance lock: prevent duplicate instances conflicting
@@ -329,6 +341,12 @@ if (!gotTheLock) {
     return null;
   });
 
+  ipcMain.handle("clear-persisted-auth", () => {
+    const authPath = path.join(app.getPath("userData"), "persisted_auth.json");
+    fs.rmSync(authPath, { force: true });
+    return true;
+  });
+
   // Keep the widget on its current display and preserve its dragged position.
   // React requests different heights for normal, compact, and delay panels.
   function resizeWidget(requestedWidth, requestedHeight) {
@@ -360,13 +378,17 @@ if (!gotTheLock) {
     resizeWidget(540, isCompact ? 75 : 420);
   });
 
-  // An idle alert can surface the widget once, without permanent always-on-top.
+  // Briefly raise the idle alert without taking focus from the active app.
   ipcMain.on("window-show-idle-alert", () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    resizeWidget(540, 420);
-    mainWindow.show();
-    mainWindow.focus();
+    clearIdleAlertTopmost();
+    mainWindow.setAlwaysOnTop(true);
+    mainWindow.showInactive();
+    idleAlertTimeout = setTimeout(clearIdleAlertTopmost, 5000);
+  });
+
+  ipcMain.on("window-hide-idle-alert", () => {
+    clearIdleAlertTopmost();
   });
 
   ipcMain.on("window-close", () => {

@@ -10,6 +10,10 @@ const PunchWidgetPopup = () => {
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState('');
 
+  const handleWidgetLogout = useCallback(() => {
+    setIsAuth(false);
+  }, []);
+
   const checkAuth = useCallback(async () => {
     let d = null;
     if (window.electronAPI?.getPersistedAuth) {
@@ -114,24 +118,27 @@ const PunchWidgetPopup = () => {
   };
 
   return (
-    <div className="w-screen min-h-screen flex items-start justify-center p-4 bg-transparent select-none overflow-y-auto">
-      <div className="w-full max-w-[540px]">
-        {isAuth ? (
-          <AttendanceWidget key={authRevision} isStandalonePopup={true} />
-        ) : (
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl p-6 w-full text-center bg-[#ffffff]" >
-            <img src="/pms_logo.png" alt="Pixel Mind Solutions" className="w-16 h-16 object-contain mx-auto mb-3" />
-            <h2 className="font-syne font-bold text-lg text-teal-900 mb-1">Pixel Mind Solutions</h2>
-            <p className="text-xs text-slate-500 mb-4">Please login to track your workday on desktop.</p>
+    <div className="pms-drag w-full max-w-[540px] mx-auto bg-transparent select-none">
+      {isAuth ? (
+        <AttendanceWidget
+          key={authRevision}
+          isStandalonePopup={true}
+          onLogout={handleWidgetLogout}
+        />
+      ) : (
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl p-6 w-full text-center bg-[#ffffff]">
+          <img src="/pms_logo.png" alt="Pixel Mind Solutions" className="w-16 h-16 object-contain mx-auto mb-3" />
+          <h2 className="font-syne font-bold text-lg text-teal-900 mb-1">Pixel Mind Solutions</h2>
+          <p className="text-xs text-slate-500 mb-4">Please login to track your workday on desktop.</p>
 
-            {loginError && (
-              <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-600 rounded-xl text-xs flex items-center gap-2 text-left font-medium">
-                <FiAlertCircle className="shrink-0 text-sm" />
-                <span>{loginError}</span>
-              </div>
-            )}
+          {loginError && (
+            <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-600 rounded-xl text-xs flex items-center gap-2 text-left font-medium">
+              <FiAlertCircle className="shrink-0 text-sm" />
+              <span>{loginError}</span>
+            </div>
+          )}
 
-            <form onSubmit={handleLogin} className="space-y-3 text-left">
+          <form onSubmit={handleLogin} className="space-y-3 text-left">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Employee ID</label>
                 <div className="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 focus-within:border-teal-500 focus-within:bg-white transition-all">
@@ -175,14 +182,18 @@ const PunchWidgetPopup = () => {
                   </>
                 )}
               </button>
-            </form>
-          </div>
-        )}
-      </div>
+          </form>
+        </div>
+      )}
 
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Syne:wght@700;800&display=swap');
         * { box-sizing: border-box; }
+        .pms-drag { -webkit-app-region: drag; }
+        .pms-drag button, .pms-drag select, .pms-drag input, .pms-drag textarea,
+        .pms-drag label, .pms-drag a, .pms-drag [data-no-drag] {
+          -webkit-app-region: no-drag;
+        }
         html, body { background: transparent !important; }
         body { font-family: 'DM Sans', sans-serif; }
         .font-syne { font-family: 'Syne', sans-serif; }
