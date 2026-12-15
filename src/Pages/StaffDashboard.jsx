@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   FiClock, FiDollarSign, FiCheckCircle, FiTrendingUp,
   FiCalendar, FiStar, FiBarChart2, FiSettings, FiLogOut,
@@ -49,51 +49,276 @@ const ChartTooltip = ({ active, payload, label }) => {
   );
 };
 
+const API_BASE_URL = "https://pmsbackend.pixelmindsolutions.com/api";
+
+const requestDashboardData = async (endpoint, token) => {
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+  });
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || `Unable to load ${endpoint}`);
+  }
+  return result.data;
+};
+
+const getSessionDate = (session) => {
+  const date = new Date(session.date || session.startTime);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const getSessionWorkHours = (session) => {
+  if (session.totalWorkSeconds != null) {
+    return Math.max(0, Number(session.totalWorkSeconds) / 3600 || 0);
+  }
+  return Math.max(0, Number(session.totalWorkDuration) / 60 || 0);
+};
+
+const getSessionBreakHours = (session) => {
+  if (session.totalBreakSeconds != null) {
+    return Math.max(0, Number(session.totalBreakSeconds) / 3600 || 0);
+  }
+  return Math.max(0, Number(session.totalBreakDuration) / 60 || 0);
+};
+
+const formatDashboardDate = (value) => {
+  if (!value) return "Not provided";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Not provided"
+    : date.toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+};
+
+const createDashboardData = (staff = {}, sessions = [], worksheets = []) => {
+  const now = new Date();
+  const currentMonthSessions = sessions.filter((session) => {
+    const date = getSessionDate(session);
+    return (
+      date &&
+      date.getFullYear() === now.getFullYear() &&
+      date.getMonth() === now.getMonth()
+    );
+  });
+  const presentDates = new Set(
+    currentMonthSessions.map((session) => {
+      const date = getSessionDate(session);
+      return date.toLocaleDateString("en-CA");
+    }),
+  );
+  const completedSessions = currentMonthSessions.filter((session) => {
+    const total = getSessionWorkHours(session) + getSessionBreakHours(session);
+    return session.status === "completed" && total > 0;
+  });
+  const efficiency =
+    completedSessions.length > 0
+      ? Math.round(
+          completedSessions.reduce((total, session) => {
+            const work = getSessionWorkHours(session);
+            const elapsed = work + getSessionBreakHours(session);
+            return total + (elapsed > 0 ? (work / elapsed) * 100 : 0);
+          }, 0) / completedSessions.length,
+        )
+      : null;
+
+  const weekDays = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(now);
+    date.setHours(0, 0, 0, 0);
+    date.setDate(now.getDate() - 6 + index);
+    return date;
+  });
+  const sessionsByDate = new Map();
+  sessions.forEach((session) => {
+    const date = getSessionDate(session);
+    if (!date) return;
+    const key = date.toLocaleDateString("en-CA");
+    const current = sessionsByDate.get(key) || { work: 0, break: 0 };
+    current.work += getSessionWorkHours(session);
+    current.break += getSessionBreakHours(session);
+    sessionsByDate.set(key, current);
+  });
+  const weeklyAttendance = weekDays.map((date) => {
+    const day = sessionsByDate.get(date.toLocaleDateString("en-CA")) || {
+      work: 0,
+      break: 0,
+    };
+    const elapsed = day.work + day.break;
+    return {
+      day: date.toLocaleDateString("en-US", { weekday: "short" }),
+      hours: Math.round(day.work * 100) / 100,
+      efficiency: elapsed > 0 ? Math.round((day.work / elapsed) * 100) : 0,
+    };
+  });
+
+  const allTasks = worksheets.flatMap((worksheet) =>
+    (worksheet.projects || []).flatMap((project) =>
+      (project.tasks || []).map((task) => ({
+        ...task,
+        projectName: project.projectName || "",
+      })),
+    ),
+  );
+  const normalizeTaskStatus = (status) =>
+    String(status || "pending").toLowerCase().replace(/_/g, "-");
+  const completedTasks = allTasks.filter(
+    (task) => normalizeTaskStatus(task.status) === "completed",
+  ).length;
+  const completionRate =
+    allTasks.length > 0
+      ? Math.round((completedTasks / allTasks.length) * 100)
+      : 0;
+  const recentTasks = [...allTasks]
+    .sort((a, b) => {
+      const dateA = new Date(a.assignedDate || a.dueDate || 0).getTime() || 0;
+      const dateB = new Date(b.assignedDate || b.dueDate || 0).getTime() || 0;
+      return dateB - dateA;
+    })
+    .slice(0, 3)
+    .map((task, index) => ({
+      id: task._id || `${task.projectName}-${index}`,
+      title: task.title || task.projectName || "Untitled task",
+      status: normalizeTaskStatus(task.status),
+      dueDate: task.dueDate ? formatDashboardDate(task.dueDate) : "Not scheduled",
+    }));
+
+  const name =
+    staff.employeeName || staff.name || staff.fullName || "Staff member";
+  const manager =
+    typeof staff.manager === "string"
+      ? staff.manager
+      : staff.manager?.employeeName || staff.managerName || staff.reportingManager;
+  const numericSalary = Number(staff.netSalary);
+  const salaryValue =
+    staff.netSalary != null && Number.isFinite(numericSalary)
+      ? numericSalary
+      : null;
+  const leaveTotal = Number(staff.leaveBalance?.total);
+  const leaveTaken = Number(staff.leaveBalance?.taken);
+  const leaveBalance =
+    Number.isFinite(leaveTotal) && Number.isFinite(leaveTaken)
+      ? { total: leaveTotal, taken: leaveTaken }
+      : null;
+
+  return {
+    personalInfo: {
+      name,
+      employeeId: staff.employeeId || "",
+      department: staff.department || staff.departmentName || staff.role || "Not provided",
+      position: staff.designation || staff.position || staff.role || "Not provided",
+      joinDate: formatDashboardDate(staff.joiningDate),
+      contact: {
+        email: staff.email || "Not provided",
+        phone: staff.mobile || staff.phone || "Not provided",
+      },
+      manager: manager || "Not provided",
+    },
+    attendance: {
+      presentThisMonth: presentDates.size,
+    },
+    tasks: {
+      assigned: allTasks.length,
+      completed: completedTasks,
+      pending: allTasks.length - completedTasks,
+      completionRate: `${completionRate}%`,
+      completionRateValue: completionRate,
+      recentTasks,
+    },
+    performance: {
+      efficiency,
+      rank: efficiency == null ? "No completed sessions" : "Based on completed sessions",
+    },
+    salary: {
+      netSalary: salaryValue,
+      lastSalaryDate: staff.lastSalaryDate
+        ? formatDashboardDate(staff.lastSalaryDate)
+        : null,
+    },
+    leaveBalance,
+    charts: {
+      attendanceData: { weekly: weeklyAttendance },
+      performanceData: { weekly: weeklyAttendance },
+    },
+  };
+};
+
 const StaffPersonalDashboard = () => {
   const [attendanceFilter, setAttendanceFilter] = useState('weekly');
   const [performanceFilter, setPerformanceFilter] = useState('weekly');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    let storedAuth;
+    try {
+      storedAuth = JSON.parse(sessionStorage.getItem("staffDetails") || "null");
+    } catch (authError) {
+      console.error("Unable to read dashboard authentication:", authError);
+      setError("Unable to read your login details. Please sign in again.");
+      setLoading(false);
+      return;
+    }
+
+    const token = storedAuth?.token || sessionStorage.getItem("token");
+    const employeeId =
+      storedAuth?.user?.employeeId ||
+      storedAuth?.user?._id ||
+      sessionStorage.getItem("employeeId");
+    if (!token || !employeeId) {
+      setError("Your login session was not found. Please sign in again.");
+      setLoading(false);
+      return;
+    }
+
+    const encodedId = encodeURIComponent(employeeId);
+    const results = await Promise.allSettled([
+      requestDashboardData("/staff/profile", token),
+      requestDashboardData(`/work-session/all-sessions/${encodedId}`, token),
+      requestDashboardData(`/worksheets/employee/${encodedId}`, token),
+    ]);
+    const labels = ["profile", "attendance", "tasks"];
+    const failedRequests = results
+      .map((result, index) =>
+        result.status === "rejected"
+          ? `${labels[index]}: ${result.reason.message || "request failed"}`
+          : null,
+      )
+      .filter(Boolean);
+
+    const profile =
+      results[0].status === "fulfilled"
+        ? results[0].value || {}
+        : storedAuth.user || {};
+    const staff = { ...profile, employeeId: profile.employeeId || employeeId };
+    const sessionData =
+      results[1].status === "fulfilled"
+        ? results[1].value?.sessions
+        : [];
+    const sessions = Array.isArray(sessionData) ? sessionData : [];
+    const worksheets =
+      results[2].status === "fulfilled" && Array.isArray(results[2].value)
+        ? results[2].value
+        : [];
+
+    setData(createDashboardData(staff, sessions, worksheets));
+    if (failedRequests.length) {
+      setError(`Some dashboard data could not be loaded (${failedRequests.join("; ")}).`);
+    }
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    setTimeout(() => {
-      setData({
-        personalInfo:{
-          name:'Raj Sharma', employeeId:'EMP001', department:'Sales',
-          position:'Senior Executive', joinDate:'2022-01-15',
-          contact:{ email:'raj.sharma@company.com', phone:'+91-9876543210' },
-          manager:'Priya Patel',
-        },
-        attendance:{ presentThisMonth:22, absentThisMonth:1, attendancePercentage:'95%' },
-        tasks:{
-          assigned:15, completed:12, pending:3, completionRate:'80%',
-          recentTasks:[
-            { id:1, title:'Client Meeting Prep', status:'completed',   dueDate:'2024-01-10' },
-            { id:2, title:'Sales Report',         status:'completed',   dueDate:'2024-01-12' },
-            { id:3, title:'Budget Planning',       status:'in-progress', dueDate:'2024-01-20' },
-          ],
-        },
-        performance:{ efficiency:92, rating:4.5, rank:'Top 10%' },
-        salary:{ netSalary:67000, lastSalaryDate:'2024-01-01' },
-        leaveBalance:{ total:35, taken:5 },
-        charts:{
-          attendanceData:{
-            weekly:[
-              {day:'Mon',hours:8.5},{day:'Tue',hours:9.0},{day:'Wed',hours:8.0},
-              {day:'Thu',hours:7.5},{day:'Fri',hours:8.5},
-            ],
-          },
-          performanceData:{
-            weekly:[
-              {day:'Mon',efficiency:88},{day:'Tue',efficiency:92},{day:'Wed',efficiency:85},
-              {day:'Thu',efficiency:90},{day:'Fri',efficiency:95},
-            ],
-          },
-        },
-      });
-      setLoading(false);
-    }, 600);
-  }, []);
+    loadDashboard();
+  }, [loadDashboard]);
 
   if (loading) return (
     <div className="loading-screen [display:flex] [align-items:center] [justify-content:center] [min-height:100vh] [flex-direction:column] [gap:12px] [background:linear-gradient(135deg,#f0fdfa,#e6faf7)] [font-family:'DM_Sans',sans-serif]">
@@ -103,18 +328,36 @@ const StaffPersonalDashboard = () => {
     </div>
   );
 
+  if (!data) {
+    return (
+      <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 bg-teal-50 p-6 text-center font-sans">
+        <style>{style}</style>
+        <p role="alert" className="max-w-md text-sm font-semibold text-red-700">
+          {error || "Unable to load dashboard data."}
+        </p>
+        <button
+          type="button"
+          onClick={loadDashboard}
+          className="rounded-lg bg-teal-600 px-4 py-2 text-sm font-bold text-white hover:bg-teal-700"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
   const { personalInfo:pi, attendance:att, tasks, performance:perf, salary, leaveBalance:lb, charts } = data;
-  const initials = pi.name.split(' ').map(n => n[0]).join('');
+  const initials = pi.name.split(' ').filter(Boolean).map(n => n[0]).join('');
   const taskCls = s => s==='completed'?'task-status ts-done':s==='in-progress'?'task-status ts-prog':'task-status ts-pend';
 
   const statCards = [
-    { label:'Attendance',  value:att.attendancePercentage,               sub:`${att.presentThisMonth} days present`,
+    { label:'Attendance',  value:`${att.presentThisMonth} days`,           sub:'recorded this month',
       bar:'var(--t400)', bg:'var(--t50)',  color:'var(--t500)', vcolor:'var(--t800)', icon:<FiClock/> },
-    { label:'Tasks Done',  value:`${tasks.completed}/${tasks.assigned}`,  sub:`${tasks.pending} pending`,
+    { label:'Tasks Done',  value:`${tasks.completed}/${tasks.assigned}`,  sub:`${tasks.completionRate} complete`,
       bar:'#22c55e',    bg:'#f0fdf4',    color:'#16a34a',      vcolor:'#14532d',     icon:<FiCheckCircle/> },
-    { label:'Performance', value:`${perf.efficiency}%`,                   sub:perf.rank,
+    { label:'Efficiency', value:perf.efficiency == null ? '—' : `${perf.efficiency}%`, sub:perf.rank,
       bar:'#06b6d4',    bg:'#ecfeff',    color:'#009788',      vcolor:'#164e63',     icon:<FiTrendingUp/> },
-    { label:'Net Salary',  value:`₹${salary.netSalary.toLocaleString()}`, sub:`Paid ${salary.lastSalaryDate}`,
+    { label:'Net Salary',  value:salary.netSalary == null ? '—' : `₹${salary.netSalary.toLocaleString('en-IN')}`, sub:salary.lastSalaryDate ? `Paid ${salary.lastSalaryDate}` : 'Not available',
       bar:'#8b5cf6',    bg:'#faf5ff',    color:'#7c3aed',      vcolor:'#4c1d95',     icon:<FiDollarSign/> },
   ];
 
@@ -143,6 +386,22 @@ const StaffPersonalDashboard = () => {
         </div>
       </div>
 
+      {error && (
+        <div
+          role="alert"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={loadDashboard}
+            className="shrink-0 font-bold text-teal-700 underline"
+          >
+            Refresh
+          </button>
+        </div>
+      )}
+
       {/* Profile card */}
       <div className="profile-card [background:#fff] [border-radius:18px] [box-shadow:0_4px_16px_rgba(13,148,136,.10),0_2px_6px_rgba(13,148,136,.06)] [border:1px_solid_rgba(20,184,166,.12)] [padding:14px] [margin-bottom:14px] [position:relative] [overflow:hidden] min-[480px]:[padding:16px_18px] min-[480px]:[margin-bottom:16px]">
         <div className="profile-inner [display:flex] [flex-direction:row] [gap:11px] [align-items:flex-start] min-[480px]:[gap:15px]">
@@ -158,7 +417,7 @@ const StaffPersonalDashboard = () => {
                 {label:'Department', val:pi.department},
                 {label:'Manager',    val:pi.manager},
                 {label:'Joined',     val:pi.joinDate},
-                {label:'Rating',     val:<>{perf.rating}/5 <FiStar className="text-[#f59e0b] text-[10px]"/></>},
+                {label:'Efficiency', val:perf.efficiency == null ? '—' : `${perf.efficiency}%`},
               ].map((t,i) => (
                 <div key={i} className="info-tile [background:#f0fdfa] [border:1px_solid_#ccfbf1] [border-radius:8px] [padding:6px_8px] [min-width:0]">
                   <div className="it-label [font-size:8px] [color:#94a3b8] [font-weight:600] [text-transform:uppercase] [letter-spacing:.04em] [margin-bottom:1px] min-[480px]:[font-size:9px]">{t.label}</div>
@@ -223,7 +482,7 @@ const StaffPersonalDashboard = () => {
               <LineChart data={charts.performanceData[performanceFilter]}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e0faf8" vertical={false}/>
                 <XAxis dataKey="day" fontSize={10} tick={{fill:'#5eada8',fontFamily:'DM Sans'}} axisLine={false} tickLine={false}/>
-                <YAxis fontSize={10} tick={{fill:'#5eada8',fontFamily:'DM Sans'}} axisLine={false} tickLine={false} domain={[80,100]} width={28}/>
+                <YAxis fontSize={10} tick={{fill:'#5eada8',fontFamily:'DM Sans'}} axisLine={false} tickLine={false} domain={[0,100]} width={28}/>
                 <Tooltip content={<ChartTooltip/>}/>
                 <Line type="monotone" dataKey="efficiency" stroke="#14b8a6" strokeWidth={2.5} name="Efficiency %"
                   dot={{fill:'#14b8a6',strokeWidth:2,r:3,stroke:'#fff'}} activeDot={{r:5,fill:'#009788'}}/>
@@ -243,24 +502,28 @@ const StaffPersonalDashboard = () => {
           <div className="progress-track [width:100%] [height:5px] [background:#f0fdfa] [border-radius:3px] [overflow:hidden] [margin-bottom:12px] [border:1px_solid_#ccfbf1]">
             <div className="progress-fill [height:100%] [border-radius:3px] [background:linear-gradient(90deg,#33ab9f,#009788)] [transition:width_.6s_ease]" style={{width:tasks.completionRate}}/>
           </div>
-          {tasks.recentTasks.map(task => (
+          {tasks.recentTasks.length > 0 ? tasks.recentTasks.map(task => (
             <div key={task.id} className="task-row [display:flex] [align-items:center] [justify-content:space-between] [padding:8px_0] [border-bottom:1px_solid_#f0fdfa] [gap:8px] last:[border-bottom:none]">
               <div className="task-info [flex:1] [min-width:0]">
                 <p className="task-title [font-size:12px] [font-weight:600] [color:#115e59] [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap] [margin-bottom:1px]">{task.title}</p>
                 <p className="task-due [font-size:10px] [color:#94a3b8]">Due: {task.dueDate}</p>
               </div>
-              <span className={taskCls(task.status)}>{task.status.replace('-',' ')}</span>
+              <span className={taskCls(task.status)}>{task.status.replace(/-/g,' ')}</span>
             </div>
-          ))}
+          )) : (
+            <p className="py-3 text-center text-xs font-medium text-slate-400">
+              No assigned tasks found.
+            </p>
+          )}
         </div>
 
         <div className="info-card [background:#fff] [border-radius:18px] [box-shadow:0_4px_16px_rgba(13,148,136,.10),0_2px_6px_rgba(13,148,136,.06)] [border:1px_solid_rgba(20,184,166,.10)] [padding:14px] [min-width:0] min-[480px]:[padding:16px] min-[640px]:[padding:18px]">
           <h3 className="card-title mb-[11px] [font-family:'Syne',sans-serif] [font-size:13px] [font-weight:700] [color:#115e59] [margin:0]">Quick Info</h3>
           {[
-            { label:'Leave Balance',      value:`${lb.total-lb.taken} days left`, sub:`${lb.taken} taken`,           icon:<FiCalendar/> },
-            { label:'Performance Rating', value:`${perf.rating} / 5.0`,            sub:perf.rank,                    icon:<FiStar/> },
-            { label:'Last Salary',        value:`₹${salary.netSalary.toLocaleString()}`, sub:`on ${salary.lastSalaryDate}`, icon:<FiDollarSign/> },
-            { label:'Attendance Rate',    value:att.attendancePercentage,           sub:`${att.absentThisMonth} absent`, icon:<FiActivity/> },
+            { label:'Leave Balance', value:lb ? `${lb.total - lb.taken} days left` : 'Not available', sub:lb ? `${lb.taken} taken` : 'No leave data', icon:<FiCalendar/> },
+            { label:'Work Efficiency', value:perf.efficiency == null ? 'Not available' : `${perf.efficiency}%`, sub:perf.rank, icon:<FiStar/> },
+            { label:'Last Salary', value:salary.netSalary == null ? 'Not available' : `₹${salary.netSalary.toLocaleString('en-IN')}`, sub:salary.lastSalaryDate ? `on ${salary.lastSalaryDate}` : 'No salary data', icon:<FiDollarSign/> },
+            { label:'Attendance This Month', value:`${att.presentThisMonth} days`, sub:'recorded sessions', icon:<FiActivity/> },
           ].map((item,i) => (
             <div key={i} className="qi-item [display:flex] [align-items:center] [gap:9px] [background:#f0fdfa] [border:1px_solid_#ccfbf1] [border-radius:12px] [padding:9px_11px] [margin-bottom:7px] [transition:all_.15s] last:[margin-bottom:0] hover:[background:#ccfbf1]">
               <div className="qi-icon [width:28px] [height:28px] [border-radius:7px] [background:#fff] [border:1px_solid_#99f6e4] [display:flex] [align-items:center] [justify-content:center] [color:#14b8a6] [font-size:12px] [flex-shrink:0] min-[480px]:[width:30px] min-[480px]:[height:30px]">{item.icon}</div>
