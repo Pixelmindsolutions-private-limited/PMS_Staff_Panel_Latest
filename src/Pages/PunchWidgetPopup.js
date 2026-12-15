@@ -127,9 +127,8 @@ const PunchWidgetPopup = () => {
         />
       ) : (
         <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl p-6 w-full text-center bg-[#ffffff]">
-          <img src="/pms_logo.png" alt="Pixel Mind Solutions" className="w-16 h-16 object-contain mx-auto mb-3" />
-          <h2 className="font-syne font-bold text-lg text-teal-900 mb-1">Pixel Mind Solutions</h2>
-          <p className="text-xs text-slate-500 mb-4">Please login to track your workday on desktop.</p>
+          <img src="/pms_logo_long_dark.png" alt="Pixel Mind Solutions" className="w-48 h-16 object-contain mx-auto mb-3" />
+          
 
           {loginError && (
             <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-600 rounded-xl text-xs flex items-center gap-2 text-left font-medium">
