@@ -2109,7 +2109,8 @@ const AttendanceWidget = ({
   const renderWindowButtons = () => (
     <div
       data-no-drag
-      className="flex items-center gap-1 bg-[#f8fafc] border border-slate-200 rounded-xl p-1 shrink-0"
+      style={{ WebkitAppRegion: "no-drag", pointerEvents: "auto" }}
+      className="relative z-10 pointer-events-auto flex items-center gap-1 bg-[#f8fafc] border border-slate-200 rounded-xl p-1 shrink-0"
     >
       <button
         type="button"
@@ -2909,7 +2910,11 @@ const AttendanceWidget = ({
           {punchStatus === "in" || punchStatus === "break" ? (
             <div className="flex flex-col gap-2 px-1 pb-1">
               {/* Window Controls */}
-              <div className="absolute right-3 top-3 sm:right-6 sm:top-6 lg:right-8 lg:top-8 z-10">
+              <div
+                data-no-drag
+                style={{ WebkitAppRegion: "no-drag", pointerEvents: "auto" }}
+                className="absolute right-3 top-3 sm:right-6 sm:top-6 lg:right-8 lg:top-8 z-10 pointer-events-auto"
+              >
                 {renderWindowButtons()}
               </div>
 
