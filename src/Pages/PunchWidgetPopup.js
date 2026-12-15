@@ -127,7 +127,12 @@ const PunchWidgetPopup = () => {
         />
       ) : (
         <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl p-6 w-full text-center bg-[#ffffff]">
-          <img src="/pms_logo_long_dark.png" alt="Pixel Mind Solutions" className="w-48 h-16 object-contain mx-auto mb-3" />
+          <img
+            src="/pms_logo_long_dark.png"
+            alt="Pixel Mind Solutions"
+            data-drag-handle
+            className="pms-drag-handle w-48 h-16 object-contain mx-auto mb-3"
+          />
           
 
           {loginError && (
@@ -188,10 +193,11 @@ const PunchWidgetPopup = () => {
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Syne:wght@700;800&display=swap');
         * { box-sizing: border-box; }
-        .pms-drag { -webkit-app-region: drag; }
+        .pms-drag { -webkit-app-region: no-drag; }
+        .pms-drag .pms-drag-handle { -webkit-app-region: drag; }
         .pms-drag button, .pms-drag select, .pms-drag input, .pms-drag textarea,
         .pms-drag label, .pms-drag a, .pms-drag [data-no-drag] {
-          -webkit-app-region: no-drag;
+          -webkit-app-region: no-drag !important;
         }
         html, body { background: transparent !important; }
         body { font-family: 'DM Sans', sans-serif; }
