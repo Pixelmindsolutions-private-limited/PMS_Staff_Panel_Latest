@@ -1,5 +1,5 @@
 {
-  "name": "frontend",
+  "name": "pms_staff_panel",
   "version": "0.1.0",
   "private": true,
   "main": "electron.js",

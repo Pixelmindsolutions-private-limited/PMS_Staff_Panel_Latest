@@ -309,6 +309,45 @@ const extractDelayPeriods = (session) => {
   return periods.sort((a, b) => a.startMs - b.startMs);
 };
 
+const groupDelayLogsBySession = (logs) => {
+  const sessions = new Map();
+
+  logs.forEach((log) => {
+    if (
+      !log?.sessionId ||
+      (log.type !== "idle_start" && log.type !== "idle_end")
+    ) {
+      return;
+    }
+
+    const sessionId = String(log.sessionId);
+    let session = sessions.get(sessionId);
+    if (!session) {
+      session = {
+        _id: sessionId,
+        date: log.date,
+        startTime: log.timestamp,
+        activityLogs: [],
+      };
+      sessions.set(sessionId, session);
+    }
+
+    const timestamp = new Date(log.timestamp).getTime();
+    const currentStart = new Date(session.startTime).getTime();
+    if (Number.isFinite(timestamp) && timestamp < currentStart) {
+      session.startTime = log.timestamp;
+    }
+    session.activityLogs.push(log);
+  });
+
+  return Array.from(sessions.values()).map((session) => ({
+    ...session,
+    activityLogs: session.activityLogs.sort(
+      (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+    ),
+  }));
+};
+
 const STATUS_PRIORITY = { approved: 3, pending: 2, rejected: 1 };
 
 // The existing request (if any) that overlaps a delay period.
@@ -1916,23 +1955,21 @@ const AttendanceWidget = ({
     0,
   );
 
-  // Loads this employee's work sessions (for the idle logs) and their
-  // existing delay requests.
+  // Loads today's idle logs and this employee's existing delay requests.
   const loadDelayRequestData = useCallback(async () => {
     if (!employeeId || !authToken) return;
     setDelayReqLoading(true);
     setDelayReqError("");
     try {
       const encodedId = encodeURIComponent(employeeId);
-      const [sessionsRes, requestsRes] = await Promise.all([
-        apiCall(`/work-session/all-sessions/${encodedId}`),
+      const [todayLogsRes, requestsRes] = await Promise.all([
+        apiCall("/work-session/delay-request/today"),
         apiCall(`/work-session/delay-request/my/${encodedId}?limit=100`),
       ]);
-      setDelayReqSessions(
-        Array.isArray(sessionsRes?.data?.sessions)
-          ? sessionsRes.data.sessions
-          : [],
-      );
+      if (!Array.isArray(todayLogsRes?.data)) {
+        throw new Error("Invalid response while loading today's delay logs");
+      }
+      setDelayReqSessions(groupDelayLogsBySession(todayLogsRes.data));
       setDelayReqList(Array.isArray(requestsRes?.data) ? requestsRes.data : []);
       setDelayReqSummary(requestsRes?.summary || null);
     } catch (err) {
@@ -2913,7 +2950,7 @@ const AttendanceWidget = ({
               <div
                 data-no-drag
                 style={{ WebkitAppRegion: "no-drag", pointerEvents: "auto" }}
-                className="absolute right-3 top-3 sm:right-6 sm:top-6 lg:right-8 lg:top-8 z-10 pointer-events-auto"
+                className="flex justify-end pointer-events-auto"
               >
                 {renderWindowButtons()}
               </div>
