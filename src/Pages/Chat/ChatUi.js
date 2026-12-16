@@ -75,31 +75,71 @@ const getType = (file) => {
   if (
     kind === "image" ||
     mime.startsWith("image/") ||
-    ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif"].includes(ext)
+    [
+      "jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif", "heic",
+      "heif", "tif", "tiff", "ico", "jfif", "apng",
+    ].includes(ext)
   ) return "image";
 
   if (
     kind === "video" ||
     mime.startsWith("video/") ||
-    ["mp4", "webm", "mov", "m4v", "ogv"].includes(ext)
+    [
+      "mp4", "webm", "mov", "m4v", "ogv", "avi", "mkv", "wmv", "flv",
+      "mpeg", "mpg", "3gp", "3g2",
+    ].includes(ext)
   ) return "video";
 
   if (
     kind === "audio" ||
     mime.startsWith("audio/") ||
-    ["mp3", "wav", "ogg", "m4a", "aac", "flac"].includes(ext)
+    [
+      "mp3", "wav", "ogg", "m4a", "aac", "flac", "opus", "wma", "aiff",
+      "aif", "amr", "mid", "midi",
+    ].includes(ext)
   ) return "audio";
 
   if (kind === "pdf" || mime === "application/pdf" || ext === "pdf")
     return "pdf";
 
-  if (["txt", "md", "json", "csv", "xml", "log"].includes(ext))
+  if (
+    mime.startsWith("text/") ||
+    [
+      "txt", "md", "markdown", "json", "csv", "tsv", "xml", "log", "ini",
+      "cfg", "conf", "yaml", "yml", "toml", "sql", "js", "jsx", "ts", "tsx",
+      "html", "htm", "css", "scss", "sass", "less", "php", "py", "java",
+      "c", "cpp", "h", "hpp", "cs", "go", "rs", "rb", "sh", "bat", "ps1",
+    ].includes(ext)
+  )
     return "text";
 
-  if (["doc", "docx", "rtf"].includes(ext)) return "word";
-  if (["xls", "xlsx", "ods"].includes(ext)) return "excel";
-  if (["ppt", "pptx", "odp"].includes(ext)) return "powerpoint";
-  if (["zip", "rar", "7z", "tar", "gz"].includes(ext)) return "archive";
+  if (
+    ["doc", "docx", "rtf", "odt"].includes(ext) ||
+    mime.includes("wordprocessing") ||
+    mime === "application/msword"
+  ) return "word";
+
+  if (
+    ["xls", "xlsx", "ods", "csv"].includes(ext) ||
+    mime.includes("spreadsheet") ||
+    mime.includes("ms-excel")
+  ) return "excel";
+
+  if (
+    ["ppt", "pptx", "odp", "pps", "ppsx"].includes(ext) ||
+    mime.includes("presentation") ||
+    mime.includes("ms-powerpoint")
+  ) return "powerpoint";
+
+  if (
+    [
+      "zip", "rar", "7z", "tar", "gz", "tgz", "bz", "bz2", "tbz", "tbz2",
+      "xz", "txz", "iso", "cab",
+    ].includes(ext) ||
+    mime.includes("zip") ||
+    mime.includes("compressed") ||
+    mime.includes("archive")
+  ) return "archive";
 
   return "file";
 };
@@ -238,12 +278,35 @@ const FilePreview = ({ file, onClose }) => {
             </div>
           )}
 
-          {(type === "pdf" || type === "text") && (
+          {type === "text" && (
             <iframe
               src={url}
               title={name}
               className="h-full w-full rounded-lg border border-slate-200 bg-white"
             />
+          )}
+
+          {type === "pdf" && (
+            <div className="w-full max-w-md rounded-2xl border border-teal-100 bg-white p-7 text-center shadow-sm">
+              <div className="mx-auto mb-5 flex size-20 items-center justify-center rounded-2xl bg-red-50 text-red-600">
+                <FaFilePdf className="text-4xl" />
+              </div>
+              <h3 className="break-all text-base font-semibold text-slate-900">
+                {name}
+              </h3>
+              <p className="mt-3 text-sm leading-6 text-slate-500">
+                This server does not allow PDFs to be embedded here. Open the
+                file in a new tab to view it with your browser&apos;s PDF viewer.
+              </p>
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-6 inline-flex rounded-lg bg-teal-800 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-900"
+              >
+                Open PDF viewer
+              </a>
+            </div>
           )}
 
           {!canPreview(type) && (

@@ -25,9 +25,6 @@ import MyDocuments from "./Pages/MyDocuments.js";
 import PunchWidgetPopup from "./Pages/PunchWidgetPopup.js";
 import StaffChat from "./Pages/Chat/StaffChat.js";
 
-
-
-
 function App() {
   return (
     <Routes>
@@ -45,7 +42,7 @@ function App() {
               <Route path="/dashboard" element={<StaffDashboard />} />
 
               <Route path="/myprofile" element={<StaffMyProfile />} />
-              <Route path="/chats" element={<StaffChat />}/>
+              <Route path="/chats" element={<StaffChat />} />
               <Route path="/punch" element={<StaffPunchInOut />} />
               <Route path="/attendance" element={<AttendanceHistory />} />
               <Route path="/report" element={<MonthlyReport />} />
@@ -56,18 +53,15 @@ function App() {
               <Route path="/applyleave" element={<ApplyLeave />} />
               <Route path="/leavehistory" element={<LeaveHistory />} />
               <Route path="/salaryslip" element={<SalarySlip />} />
-             <Route path="/performancereport" element={<PerformanceReport />} />
+              <Route
+                path="/performancereport"
+                element={<PerformanceReport />}
+              />
               <Route path="/kpi" element={<KPIMetrics />} />
               <Route path="/goals" element={<Goals />} />
               <Route path="/teamprojects" element={<TeamProjects />} />
               <Route path="/teammembers" element={<TeamMembers />} />
               <Route path="/mydocuments" element={<MyDocuments />} />
-
-
-
-
-
-
             </Routes>
           </StaffLayout>
         }

@@ -19,6 +19,8 @@ import {
   MdEdit,
   MdDelete,
   MdExitToApp,
+  MdForward,
+  MdMoreVert,
 } from "react-icons/md";
 import useChat from "./UseChat";
 import {
@@ -27,8 +29,12 @@ import {
   memberRole,
   formatTime,
   dayLabel,
+  chatApi,
+  API_ROOT,
+  getAuthToken,
 } from "./ChatApi";
 import { GROUP_STYLES, EMOJIS, Attachments } from "./ChatUi";
+import { Forward, ForwardIcon, Pen } from "lucide-react";
 
 /*
   STAFF PANEL  -  Route: <Route path="/chats" element={<StaffChat />} />   (sidebar: Groups & Chats > Chats)
@@ -46,6 +52,15 @@ const FIT = "h-[85dvh]";
 const QUICK = ["👋 Hello!", "Good morning ☀️", "Can we talk?"];
 const GROUP_WINDOW_MS = 5 * 60 * 1000; // messages within 5 min by same sender are stacked
 const MAX_FILES = 10;
+const draftStorageKey = (chatKey) => `staff-chat-draft:${chatKey}`;
+const readDraft = (chatKey) =>
+  chatKey ? sessionStorage.getItem(draftStorageKey(chatKey)) || "" : "";
+const saveDraft = (chatKey, value) => {
+  if (!chatKey) return;
+  const key = draftStorageKey(chatKey);
+  if (value) sessionStorage.setItem(key, value);
+  else sessionStorage.removeItem(key);
+};
 
 const PALETTES = [
   "from-teal-300 to-teal-500",
@@ -170,6 +185,14 @@ const StaffChat = () => {
   const [showMembers, setShowMembers] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
   const [showJump, setShowJump] = useState(false);
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const [draftChats, setDraftChats] = useState(() => new Set());
+  const [seenByMessageId, setSeenByMessageId] = useState(null);
+  const [messageMenuId, setMessageMenuId] = useState(null);
+  const [forwardingMessage, setForwardingMessage] = useState(null);
+  const [forwardTarget, setForwardTarget] = useState("");
+  const [forwarding, setForwarding] = useState(false);
+  const [forwardError, setForwardError] = useState("");
 
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
@@ -177,8 +200,35 @@ const StaffChat = () => {
   const stickRef = useRef(true);
 
   const activeKey = active ? active.chatId || active.key : null;
+  const persistDraft = (chatKey, value) => {
+    saveDraft(chatKey, value);
+    if (!chatKey) return;
+    setDraftChats((current) => {
+      const updated = new Set(current);
+      if (value.trim()) updated.add(chatKey);
+      else updated.delete(chatKey);
+      return updated;
+    });
+  };
+  const updateDraftText = (value) => {
+    setText(value);
+    if (!editing) persistDraft(activeKey, value);
+  };
+
   useEffect(() => {
-    setText("");
+    setDraftChats((current) => {
+      const updated = new Set(current);
+      [...groups, ...directs].forEach((chat) => {
+        const key = chat.chatId || chat.key;
+        if (readDraft(key).trim()) updated.add(key);
+        else updated.delete(key);
+      });
+      return updated;
+    });
+  }, [groups, directs]);
+
+  useEffect(() => {
+    setText(readDraft(activeKey));
     setFiles([]);
     setReplyTo(null);
     setEditing(null);
@@ -186,6 +236,12 @@ const StaffChat = () => {
     setShowMembers(false);
     setShowEmoji(false);
     setShowJump(false);
+    setDraggingFiles(false);
+    setSeenByMessageId(null);
+    setMessageMenuId(null);
+    setForwardingMessage(null);
+    setForwardTarget("");
+    setForwardError("");
     stickRef.current = true;
   }, [activeKey]);
 
@@ -238,7 +294,7 @@ const StaffChat = () => {
         return;
       }
       setEditing(null);
-      setText("");
+      setText(readDraft(activeKey));
       resetHeight();
       return;
     }
@@ -246,13 +302,22 @@ const StaffChat = () => {
     if (!value && !files.length) return;
     const reply = replyTo?._id || null;
     const attached = files;
+    const submittedChatKey = activeKey;
+    const draftAtSubmit = readDraft(submittedChatKey);
     stickRef.current = true;
     setText("");
     setFiles([]);
     setReplyTo(null);
     setShowEmoji(false);
     resetHeight();
-    await send({ text: value, files: attached, replyTo: reply });
+    const sent = await send({ text: value, files: attached, replyTo: reply });
+    if (readDraft(submittedChatKey) === draftAtSubmit) {
+      if (sent) {
+        persistDraft(submittedChatKey, "");
+      } else if (activeKey === submittedChatKey) {
+        setText(draftAtSubmit);
+      }
+    }
   };
 
   const onKeyDown = (e) => {
@@ -272,6 +337,24 @@ const StaffChat = () => {
     e.target.value = "";
   };
 
+  const onDropFiles = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDraggingFiles(false);
+
+    if (editing) return;
+
+    const fromItems = Array.from(e.dataTransfer?.items || [])
+      .filter((item) => item.kind === "file")
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    const chosen = fromItems.length
+      ? fromItems
+      : Array.from(e.dataTransfer?.files || []);
+    if (!chosen.length) return;
+    setFiles((prev) => [...prev, ...chosen].slice(0, MAX_FILES));
+  };
+
   const startReply = (m) => {
     setReplyTo(m);
     setEditing(null);
@@ -288,8 +371,79 @@ const StaffChat = () => {
   };
   const cancelEdit = () => {
     setEditing(null);
-    setText("");
+    setText(readDraft(activeKey));
     resetHeight();
+  };
+  const forwardSelectedMessage = async () => {
+    const target = [...groups, ...directs].find(
+      (chat) => chat.key === forwardTarget,
+    );
+    if (!forwardingMessage || !target) {
+      setForwardError("Choose a destination chat.");
+      return;
+    }
+
+    setForwarding(true);
+    setForwardError("");
+    try {
+      const files = await Promise.all(
+        (forwardingMessage.attachments || []).map(async (attachment) => {
+          if (!attachment.url) {
+            throw new Error(
+              `${attachment.fileName || "An attachment"} is unavailable.`,
+            );
+          }
+          const origin = new URL(API_ROOT).origin;
+          const url = new URL(attachment.url, `${origin}/`);
+          const response = await fetch(url.href, {
+            headers:
+              url.origin === origin
+                ? { Authorization: `Bearer ${getAuthToken()}` }
+                : {},
+          });
+          if (!response.ok) {
+            throw new Error(
+              `Could not download ${attachment.fileName || "an attachment"} for forwarding.`,
+            );
+          }
+          const blob = await response.blob();
+          return new File([blob], attachment.fileName || "attachment", {
+            type:
+              attachment.mimeType ||
+              blob.type ||
+              "application/octet-stream",
+          });
+        }),
+      );
+      const senderName = nameOf(forwardingMessage.senderInfo);
+      const content = forwardingMessage.content
+        ? `Forwarded from ${senderName}:\n${forwardingMessage.content}`
+        : `Forwarded from ${senderName}`;
+
+      if (target.chatId) {
+        await chatApi.sendMessage(target.chatId, { content, files });
+      } else if (target.employeeId) {
+        await chatApi.sendDirect({
+          employeeId: target.employeeId,
+          content,
+          files,
+        });
+      } else {
+        throw new Error("This destination chat is unavailable.");
+      }
+
+      if (target.chatId && target.chatId === active?.chatId) {
+        await reloadMessages();
+      } else {
+        await init();
+      }
+      setForwardingMessage(null);
+      setForwardTarget("");
+    } catch (error) {
+      setForwardError(error.message || "Could not forward this message.");
+    } finally {
+      setForwarding(false);
+    }
   };
   const onDelete = async (m) => {
     setPicked(null);
@@ -474,7 +628,16 @@ const StaffChat = () => {
                     strong={c.unread > 0}
                   >
                     <span className="w-4 text-center opacity-70">#</span>
-                    <span className="truncate">{c.name}</span>
+                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                    {draftChats.has(c.chatId || c.key) && (
+                      <span
+                        aria-label="Draft"
+                        title="Draft"
+                        className="inline-flex shrink-0 items-center text-amber-100"
+                      >
+                        <Pen size={12} />
+                      </span>
+                    )}
                     <Unread n={c.unread} />
                   </SideRow>
                 ))}
@@ -496,7 +659,16 @@ const StaffChat = () => {
                     strong={c.unread > 0}
                   >
                     <Tile name={c.name} size={20} />
-                    <span className="truncate">{c.name}</span>
+                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                    {draftChats.has(c.chatId || c.key) && (
+                      <span
+                        aria-label="Draft"
+                        title="Draft"
+                        className="inline-flex shrink-0 items-center text-amber-100"
+                      >
+                        <Pen size={12} />
+                      </span>
+                    )}
                     <Unread n={c.unread} />
                   </SideRow>
                 ))}
@@ -731,16 +903,28 @@ const StaffChat = () => {
                     const { m, first } = it;
                     const mine = String(m.sender) === String(meId);
                     const sender = nameOf(m.senderInfo);
-                    const seenCount = (m.readBy || []).filter(
-                      (x) => String(x) !== String(meId),
-                    ).length;
+                    const seenByIds = [
+                      ...new Set(
+                        (m.readBy || [])
+                          .map(String)
+                          .filter((id) => id !== String(meId)),
+                      ),
+                    ];
+                    const seenBy = seenByIds.map((id) => ({
+                      id,
+                      name:
+                        memberMap[id]?.name ||
+                        (isGroup ? "Member" : active.name),
+                    }));
                     const barOpen = picked === m._id;
                     return (
                       <div
                         key={m._id}
-                        onClick={() =>
-                          setPicked((p) => (p === m._id ? null : m._id))
-                        }
+                        onClick={() => {
+                          setPicked((p) => (p === m._id ? null : m._id));
+                          setSeenByMessageId(null);
+                          setMessageMenuId(null);
+                        }}
                         className={`group relative flex gap-2.5 px-4 sm:px-5 hover:bg-gray-50 ${first ? "pt-2" : "pt-0"} pb-0.5 ${m.pending ? "opacity-60" : ""}`}
                       >
                         <div className="w-9 shrink-0">
@@ -811,43 +995,159 @@ const StaffChat = () => {
                               </button>
                             </p>
                           )}
-                          {mine && m._id === lastMineId && seenCount > 0 && (
-                            <p className="text-[10px] text-teal-500 font-semibold">
-                              {isGroup ? `Seen by ${seenCount}` : "Seen"}
-                            </p>
-                          )}
+                          {mine &&
+                            !isGroup &&
+                            m._id === lastMineId &&
+                            seenBy.length > 0 && (
+                              <p className="mt-1 text-right text-[10px] font-semibold text-teal-500">
+                                Seen
+                              </p>
+                            )}
                         </div>
 
                         {!m.pending && !m.failed && (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className={`absolute right-3 -top-3 ${barOpen ? "flex" : "hidden group-hover:flex"} items-center bg-white border border-gray-200 rounded-md shadow-sm z-10`}
+                            className={`absolute right-3 -top-3 ${barOpen ? "flex" : "hidden group-hover:flex"} items-center gap-0.5 rounded-md border border-gray-200 bg-white shadow-sm z-20`}
                           >
                             <button
-                              title="Reply"
-                              onClick={() => startReply(m)}
-                              className="w-7 h-7 flex items-center justify-center text-gray-500 hover:text-teal-600 hover:bg-teal-50 rounded-l-md"
+                              title="Forward"
+                              onClick={() => {
+                                setForwardingMessage(m);
+                                setForwardTarget("");
+                                setForwardError("");
+                                setMessageMenuId(null);
+                                setSeenByMessageId(null);
+                              }}
+                              className="flex h-7 w-7 items-center justify-center rounded-md text-gray-500 hover:bg-teal-50 hover:text-teal-600"
                             >
-                              <MdReply size={15} />
+                              <ForwardIcon size={15} />
                             </button>
-                            {mine && (
-                              <button
-                                title="Edit"
-                                onClick={() => startEdit(m)}
-                                className="w-7 h-7 flex items-center justify-center text-gray-500 hover:text-teal-600 hover:bg-teal-50"
-                              >
-                                <MdEdit size={14} />
-                              </button>
-                            )}
-                            {(mine || canManage) && (
-                              <button
-                                title="Delete"
-                                onClick={() => onDelete(m)}
-                                className="w-7 h-7 flex items-center justify-center text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-r-md"
-                              >
-                                <MdDelete size={14} />
-                              </button>
-                            )}
+                            <div className="relative">
+                                <button
+                                  type="button"
+                                  title="More actions"
+                                  aria-label="More message actions"
+                                  aria-expanded={messageMenuId === m._id}
+                                  onClick={() => {
+                                    setSeenByMessageId(null);
+                                    setMessageMenuId((current) =>
+                                      current === m._id ? null : m._id,
+                                    );
+                                  }}
+                                  className="flex h-7 w-7 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+                                >
+                                  <MdMoreVert size={17} />
+                                </button>
+                                {messageMenuId === m._id && (
+                                  <div
+                                    role="menu"
+                                    aria-label="Message actions"
+                                    className="absolute bottom-full right-0 z-40 mb-1 w-52 overflow-hidden rounded-lg border border-gray-200 bg-white py-1 shadow-xl"
+                                  >
+                                    {seenByMessageId === m._id ? (
+                                      <>
+                                        <div className="flex items-center gap-2 border-b border-gray-100 px-2 py-2">
+                                          <button
+                                            type="button"
+                                            aria-label="Back to message actions"
+                                            onClick={() =>
+                                              setSeenByMessageId(null)
+                                            }
+                                            className="flex size-6 items-center justify-center rounded text-gray-500 hover:bg-gray-100"
+                                          >
+                                            <MdArrowBack size={15} />
+                                          </button>
+                                          <span className="text-xs font-bold text-gray-700">
+                                            Seen by
+                                          </span>
+                                        </div>
+                                        <div className="max-h-52 overflow-y-auto p-1">
+                                          {seenBy.length > 0 ? (
+                                            seenBy.map((person) => (
+                                              <div
+                                                key={person.id}
+                                                className="flex items-center gap-2 rounded-md px-2 py-1.5"
+                                              >
+                                                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-teal-700 text-[10px] font-bold text-white">
+                                                  {person.name
+                                                    .charAt(0)
+                                                    .toUpperCase()}
+                                                </span>
+                                                <span className="truncate text-xs font-medium text-gray-700">
+                                                  {person.name}
+                                                </span>
+                                              </div>
+                                            ))
+                                          ) : (
+                                            <p className="px-2 py-3 text-xs text-gray-500">
+                                              No one has seen this message yet.
+                                            </p>
+                                          )}
+                                        </div>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          onClick={() => {
+                                            setMessageMenuId(null);
+                                            startReply(m);
+                                          }}
+                                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-gray-700 hover:bg-gray-50"
+                                        >
+                                          <MdReply size={14} />
+                                          Reply
+                                        </button>
+                                        {mine && isGroup && (
+                                          <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() =>
+                                              setSeenByMessageId(m._id)
+                                            }
+                                            className="flex w-full items-center justify-between px-3 py-2 text-left text-xs text-gray-700 hover:bg-gray-50"
+                                          >
+                                            <span>Seen by</span>
+                                            <span className="text-gray-400">
+                                              {seenBy.length}
+                                            </span>
+                                          </button>
+                                        )}
+                                        {mine && (
+                                          <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                              setMessageMenuId(null);
+                                              startEdit(m);
+                                            }}
+                                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-gray-700 hover:bg-gray-50"
+                                          >
+                                            <MdEdit size={14} />
+                                            Edit
+                                          </button>
+                                        )}
+                                        {(mine || canManage) && (
+                                          <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                              setMessageMenuId(null);
+                                              onDelete(m);
+                                            }}
+                                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-red-600 hover:bg-red-50"
+                                          >
+                                            <MdDelete size={14} />
+                                            Delete
+                                          </button>
+                                        )}
+                                      </>
+                                    )}
+                                  </div>
+                                )}
+                            </div>
                           </div>
                         )}
                       </div>
@@ -885,7 +1185,7 @@ const StaffChat = () => {
                         <button
                           key={e}
                           onClick={() => {
-                            setText((t) => t + e);
+                            updateDraftText(`${text}${e}`);
                             inputRef.current?.focus();
                           }}
                           className="h-8 rounded-md hover:bg-teal-50 text-lg"
@@ -896,7 +1196,34 @@ const StaffChat = () => {
                     </div>
                   )}
 
-                  <div className="rounded-lg border border-gray-300 bg-white focus-within:border-teal-400 focus-within:ring-1 focus-within:ring-teal-400 transition-all">
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+                    }}
+                    onDragEnter={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!editing) setDraggingFiles(true);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget)) {
+                        setDraggingFiles(false);
+                      }
+                    }}
+                    onDrop={onDropFiles}
+                    className={`relative rounded-lg border bg-white focus-within:border-teal-400 focus-within:ring-1 focus-within:ring-teal-400 transition-all ${
+                      draggingFiles
+                        ? "border-teal-500 ring-2 ring-teal-300"
+                        : "border-gray-300"
+                    }`}
+                  >
+                    {draggingFiles && (
+                      <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-lg border-2 border-dashed border-teal-400 bg-teal-50/95 text-xs font-bold text-teal-700">
+                        Drop files here
+                      </div>
+                    )}
                     {(replyTo || editing) && (
                       <div className="flex items-center gap-2 px-3 pt-2 text-[12px] text-gray-500">
                         <div className="min-w-0 flex-1 pl-2 border-l-2 border-teal-400">
@@ -949,7 +1276,7 @@ const StaffChat = () => {
                       rows={1}
                       value={text}
                       onChange={(e) => {
-                        setText(e.target.value);
+                        updateDraftText(e.target.value);
                         if (!editing) notifyTyping();
                       }}
                       onInput={(e) => {
@@ -976,6 +1303,7 @@ const StaffChat = () => {
                               ref={fileRef}
                               type="file"
                               multiple
+                              accept="*/*"
                               hidden
                               onChange={onPickFiles}
                             />
@@ -1006,6 +1334,108 @@ const StaffChat = () => {
               </>
             )}
           </section>
+        </div>
+      )}
+
+      {forwardingMessage && (
+        <div
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/60 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !forwarding) {
+              setForwardingMessage(null);
+              setForwardError("");
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="forward-message-title"
+            className="w-full max-w-md rounded-xl bg-white p-4 shadow-2xl"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h2
+                id="forward-message-title"
+                className="text-sm font-bold text-gray-800"
+              >
+                Forward message
+              </h2>
+              <button
+                type="button"
+                title="Close"
+                disabled={forwarding}
+                onClick={() => {
+                  setForwardingMessage(null);
+                  setForwardError("");
+                }}
+                className="flex size-7 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 disabled:opacity-50"
+              >
+                <MdClose size={17} />
+              </button>
+            </div>
+            <p className="mb-4 max-h-20 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-2 text-xs text-gray-600">
+              {forwardingMessage.content ||
+                (forwardingMessage.attachments?.length
+                  ? `📎 ${forwardingMessage.attachments.length} attachment${forwardingMessage.attachments.length === 1 ? "" : "s"}`
+                  : "Message")}
+            </p>
+            <label
+              htmlFor="forward-target"
+              className="mb-1 block text-xs font-semibold text-gray-700"
+            >
+              Forward to
+            </label>
+            <select
+              id="forward-target"
+              value={forwardTarget}
+              onChange={(event) => setForwardTarget(event.target.value)}
+              disabled={forwarding}
+              className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500"
+            >
+              <option value="">Select a conversation</option>
+              <optgroup label="Groups">
+                {groups.map((chat) => (
+                  <option key={chat.key} value={chat.key}>
+                    {chat.name}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Direct messages">
+                {directs.map((chat) => (
+                  <option key={chat.key} value={chat.key}>
+                    {chat.name}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+            {forwardError && (
+              <p role="alert" className="mt-2 text-xs font-medium text-red-600">
+                {forwardError}
+              </p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={forwarding}
+                onClick={() => {
+                  setForwardingMessage(null);
+                  setForwardError("");
+                }}
+                className="h-9 rounded-lg border border-gray-300 px-3 text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!forwardTarget || forwarding}
+                onClick={forwardSelectedMessage}
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-teal-700 px-3 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                <MdForward size={15} />
+                {forwarding ? "Forwarding..." : "Forward"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
