@@ -257,6 +257,19 @@ const formatDelayDuration = (seconds) => {
 const formatDelayLabel = (startMs, endMs, seconds) =>
   `${formatClock(startMs)}-${formatClock(endMs)} - ${formatDelayDuration(seconds)}`;
 
+const getDelayLogType = (log) => {
+  const types = [log?.type, log?.event].map((type) =>
+    String(type || "").toLowerCase(),
+  );
+  if (types.some((type) => type === "idle_start" || type === "idle_started")) {
+    return "idle_start";
+  }
+  if (types.some((type) => type === "idle_end" || type === "idle_ended")) {
+    return "idle_end";
+  }
+  return null;
+};
+
 // Pairs idle_start / idle_end logs into delay periods.
 // - repeated idle_start logs with the same timestamp are one delay
 // - an idle_start with no idle_end yet is the current (ongoing) delay
@@ -266,12 +279,12 @@ const extractDelayPeriods = (session) => {
   let open = null;
 
   for (const log of logs) {
-    if (!log || (log.type !== "idle_start" && log.type !== "idle_end"))
-      continue;
+    const type = getDelayLogType(log);
+    if (!type) continue;
     const ts = new Date(log.timestamp).getTime();
     if (!Number.isFinite(ts)) continue;
 
-    if (log.type === "idle_start") {
+    if (type === "idle_start") {
       if (open) continue; // duplicate start while already idle
       const prev = periods[periods.length - 1];
       open =
@@ -314,12 +327,7 @@ const groupDelayLogsBySession = (logs) => {
   const sessions = new Map();
 
   logs.forEach((log) => {
-    if (
-      !log?.sessionId ||
-      (log.type !== "idle_start" && log.type !== "idle_end")
-    ) {
-      return;
-    }
+    if (!log?.sessionId || !getDelayLogType(log)) return;
 
     const sessionId = String(log.sessionId);
     let session = sessions.get(sessionId);
