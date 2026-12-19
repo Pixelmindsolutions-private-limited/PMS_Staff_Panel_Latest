@@ -102,7 +102,8 @@ const WIDGET_CSS = `
 .pms-drag { -webkit-app-region: no-drag; }
 .pms-drag .pms-drag-handle { -webkit-app-region: drag; }
 .pms-drag button, .pms-drag select, .pms-drag input, .pms-drag textarea,
-.pms-drag label, .pms-drag a, .pms-drag [data-no-drag] {
+.pms-drag label, .pms-drag a, .pms-drag [data-no-drag],
+.pms-drag button *, .pms-drag [data-no-drag] * {
   -webkit-app-region: no-drag !important;
 }
 `;
