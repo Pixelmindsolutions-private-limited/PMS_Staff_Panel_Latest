@@ -2266,7 +2266,7 @@ const AttendanceWidget = ({
     );
 
     return (
-      <div className="fixed inset-0 z-[60] flex items-center justify-center p-1.5 pointer-events-none">
+      <div className="fixed inset-x-0 top-10 bottom-0 z-[60] flex items-center justify-center p-1.5 pointer-events-none">
         <div className="pointer-events-auto w-full max-w-[400px] max-h-full bg-white rounded-2xl border border-teal-200 shadow-2xl flex flex-col overflow-hidden">
           {/* Header (drag handle) */}
           <div
@@ -2934,28 +2934,14 @@ const AttendanceWidget = ({
                   data-drag-handle
                   className="pms-drag-handle flex flex-wrap justify-between items-center gap-2 pr-24 min-[520px]:pr-28"
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center p-1 shadow-xs overflow-hidden shrink-0">
-                      <img
-                        src="/pms_logo.png"
-                        alt="Pixel Mind Solutions"
-                        className="w-full h-full object-contain"
-                        onError={(e) => {
-                          e.currentTarget.style.display = "none";
-                        }}
-                      />
-                    </div>
-
-                    <div className="min-w-0">
-                      <h3 className="font-syne font-black text-[#0f2e2e] text-xs sm:text-sm leading-tight tracking-tight truncate">
-                        Pixel Mind Solutions
-                      </h3>
-
-                      <p className="text-[10px] sm:text-[11px] text-slate-500 font-semibold truncate max-w-[140px] sm:max-w-[220px]">
-                        {staffLabel}
-                      </p>
-                    </div>
-                  </div>
+                  <img
+                    src="/pms_logo_long_dark.png"
+                    alt="Pixelmindsolutions"
+                    className="h-8 w-auto max-w-[140px] object-contain shrink-0"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
+                  />
 
                   <div className="ml-auto">{getStatusBadge()}</div>
                 </div>
@@ -2978,12 +2964,12 @@ const AttendanceWidget = ({
                 >
                   <img
                     src="/pms_logo_long_dark.png"
-                    alt="Pixelmind Solutions"
+                    alt="Pixelmindsolutions"
                     className="hidden min-[481px]:block w-full max-w-[calc(100%-10rem)] min-[520px]:max-w-[calc(100%-12rem)] h-14 object-contain"
                   />
                   <img
                     src="/pms_logo.png"
-                    alt="Pixelmind Solutions"
+                    alt="Pixelmindsolutions"
                     className="block min-[481px]:hidden w-12 h-12 object-contain"
                   />
                 </div>
