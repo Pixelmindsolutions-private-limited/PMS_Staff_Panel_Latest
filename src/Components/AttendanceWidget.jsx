@@ -2148,7 +2148,7 @@ const AttendanceWidget = ({
     <div
       data-no-drag
       style={{ WebkitAppRegion: "no-drag", pointerEvents: "auto" }}
-      className="relative z-10 pointer-events-auto flex items-center gap-1 bg-[#f8fafc] border border-slate-200 rounded-xl p-1 shrink-0"
+      className="relative z-10 pointer-events-auto flex items-center gap-0.5 min-[420px]:gap-1 bg-[#f8fafc] border border-slate-200 rounded-xl p-0.5 min-[420px]:p-1 shrink-0"
     >
       <button
         type="button"
@@ -2157,7 +2157,7 @@ const AttendanceWidget = ({
         aria-label="Minimize attendance widget"
         data-no-drag
         style={{ WebkitAppRegion: "no-drag" }}
-        className="w-6 h-6 rounded-lg border border-amber-400 bg-amber-50/50 hover:bg-amber-100 flex items-center justify-center text-amber-600 font-bold transition-all cursor-pointer shadow-xs"
+        className="w-5 h-5 min-[420px]:w-[22px] min-[420px]:h-[22px] min-[520px]:w-6 min-[520px]:h-6 rounded-lg border border-amber-400 bg-amber-50/50 hover:bg-amber-100 flex items-center justify-center text-amber-600 font-bold transition-all cursor-pointer shadow-xs"
       >
         <span className="w-2.5 h-[2px] bg-amber-600 rounded-full block"></span>
       </button>
@@ -2168,11 +2168,21 @@ const AttendanceWidget = ({
         aria-label={isCardMinimized ? "Expand attendance widget" : "Compact attendance widget"}
         data-no-drag
         style={{ WebkitAppRegion: "no-drag" }}
-        className="w-6 h-6 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600 transition-all cursor-pointer shadow-xs"
+        className="w-5 h-5 min-[420px]:w-[22px] min-[420px]:h-[22px] min-[520px]:w-6 min-[520px]:h-6 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600 transition-all cursor-pointer shadow-xs"
       >
         <span className="w-2.5 h-2.5 border-[1.5px] border-slate-600 rounded-[2px] block"></span>
       </button>
       {renderLogoutButton()}
+    </div>
+  );
+
+  const renderWindowButtonsOverlay = () => (
+    <div
+      data-no-drag
+      style={{ WebkitAppRegion: "no-drag", pointerEvents: "auto" }}
+      className="absolute right-0 top-0 z-20 pointer-events-auto"
+    >
+      {renderWindowButtons()}
     </div>
   );
 
@@ -2185,9 +2195,9 @@ const AttendanceWidget = ({
         aria-label="Log out"
         data-no-drag
         style={{ WebkitAppRegion: "no-drag" }}
-        className="w-6 h-6 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center transition-all cursor-pointer"
+        className="w-5 h-5 min-[420px]:w-[22px] min-[420px]:h-[22px] min-[520px]:w-6 min-[520px]:h-6 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center transition-all cursor-pointer"
       >
-        <FiLogOut size={13} />
+        <FiLogOut className="w-2.5 h-2.5 min-[420px]:w-3 min-[420px]:h-3" />
       </button>
     ) : null;
 
@@ -2712,29 +2722,30 @@ const AttendanceWidget = ({
       {/* ============================================================== */}
       {activeSeparateCard === "lunch" && (
         <div className="bg-white rounded-2xl border border-[#00a99d] shadow-xl p-4 sm:p-6 max-w-[520px] w-full mx-auto relative overflow-x-hidden animate-slide-in font-sans">
-          {/* Header */}
-          <div
-            data-drag-handle
-            className="pms-drag-handle flex justify-between items-center pb-2 sm:pb-3 mb-3 sm:mb-4"
-          >
-            <div className="flex items-center justify-center gap-2 min-w-0">
-              <div className="w-12 h-12 sm:w-16 sm:h-16 bg-white flex items-center justify-center p-1 overflow-hidden shrink-0">
-                <img
-                  src="/pms_logo.png"
-                  alt="PMS"
-                  className="w-full h-full object-contain"
-                />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-extrabold text-[#006b67] text-base sm:text-lg leading-tight">
-                  Pixelmind
-                </h3>
-                <p className="text-[11px] sm:text-xs font-extrabold text-[#006b67]">
-                  Solutions Pvt Ltd
-                </p>
+          <div className="relative mb-3 sm:mb-4">
+            <div
+              data-drag-handle
+              className="pms-drag-handle flex items-center pb-2 sm:pb-3"
+            >
+              <div className="flex flex-1 items-center gap-2 min-w-0 pr-24 min-[520px]:pr-28">
+                <div className="w-12 h-12 sm:w-16 sm:h-16 bg-white flex items-center justify-center p-1 overflow-hidden shrink-0">
+                  <img
+                    src="/pms_logo.png"
+                    alt="PMS"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-extrabold text-[#006b67] text-base sm:text-lg leading-tight">
+                    Pixelmind
+                  </h3>
+                  <p className="text-[11px] sm:text-xs font-extrabold text-[#006b67]">
+                    Solutions Pvt Ltd
+                  </p>
+                </div>
               </div>
             </div>
-            {renderWindowButtons()}
+            {renderWindowButtonsOverlay()}
           </div>
 
           {/* Clock Display */}
@@ -2811,28 +2822,30 @@ const AttendanceWidget = ({
       {/* ============================================================== */}
       {activeSeparateCard === "tea" && (
         <div className="bg-white rounded-2xl border border-[#00a99d] shadow-xl p-4 sm:p-6 max-w-[520px] w-full mx-auto relative overflow-x-hidden animate-slide-in font-sans">
-          <div
-            data-drag-handle
-            className="pms-drag-handle flex justify-between items-center pb-2 sm:pb-3 mb-3 sm:mb-4"
-          >
-            <div className="flex items-center justify-center gap-2 min-w-0">
-              <div className="w-12 h-12 sm:w-16 sm:h-16 bg-white flex items-center justify-center p-1 overflow-hidden shrink-0">
-                <img
-                  src="/pms_logo.png"
-                  alt="PMS"
-                  className="w-full h-full object-contain"
-                />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-syne font-extrabold text-teal-950 text-sm leading-tight">
-                  TEA BREAK ACTIVE
-                </h3>
-                <p className="text-[10px] font-semibold text-teal-700">
-                  5:00 PM – 5:15 PM (15 Minutes)
-                </p>
+          <div className="relative mb-3 sm:mb-4">
+            <div
+              data-drag-handle
+              className="pms-drag-handle flex items-center pb-2 sm:pb-3"
+            >
+              <div className="flex flex-1 items-center gap-2 min-w-0 pr-24 min-[520px]:pr-28">
+                <div className="w-12 h-12 sm:w-16 sm:h-16 bg-white flex items-center justify-center p-1 overflow-hidden shrink-0">
+                  <img
+                    src="/pms_logo.png"
+                    alt="PMS"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-syne font-extrabold text-teal-950 text-sm leading-tight">
+                    TEA BREAK ACTIVE
+                  </h3>
+                  <p className="text-[10px] font-semibold text-teal-700">
+                    5:00 PM – 5:15 PM (15 Minutes)
+                  </p>
+                </div>
               </div>
             </div>
-            {renderWindowButtons()}
+            {renderWindowButtonsOverlay()}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 sm:py-3 px-3 mb-3 sm:mb-4 bg-[#fafafa] border border-[#00a99d] rounded-lg shadow-xs">
@@ -2907,38 +2920,40 @@ const AttendanceWidget = ({
       {activeSeparateCard === null && (
         <div className="bg-white rounded-[clamp(18px,2.5vw,28px)] border border-slate-200/90 shadow-[0_12px_35px_rgba(1,87,84,0.08)] p-3 min-[481px]:p-[clamp(14px,2.2vw,32px)] w-full max-w-[520px] mx-auto overflow-hidden relative overflow-visible transition-all font-sans">
           {!(punchStatus === "in" || punchStatus === "break") && (
-            <div
-              data-drag-handle
-              className="pms-drag-handle flex flex-wrap justify-between items-center gap-2 mb-2.5 pb-2 border-b border-slate-100"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center p-1 shadow-xs overflow-hidden shrink-0">
-                  <img
-                    src="/pms_logo.png"
-                    alt="Pixel Mind Solutions"
-                    className="w-full h-full object-contain"
-                    onError={(e) => {
-                      e.currentTarget.style.display = "none";
-                    }}
-                  />
+            <>
+              <div className="relative mb-2.5 pb-2 border-b border-slate-100">
+                <div
+                  data-drag-handle
+                  className="pms-drag-handle flex flex-wrap justify-between items-center gap-2 pr-24 min-[520px]:pr-28"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center p-1 shadow-xs overflow-hidden shrink-0">
+                      <img
+                        src="/pms_logo.png"
+                        alt="Pixel Mind Solutions"
+                        className="w-full h-full object-contain"
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                        }}
+                      />
+                    </div>
+
+                    <div className="min-w-0">
+                      <h3 className="font-syne font-black text-[#0f2e2e] text-xs sm:text-sm leading-tight tracking-tight truncate">
+                        Pixel Mind Solutions
+                      </h3>
+
+                      <p className="text-[10px] sm:text-[11px] text-slate-500 font-semibold truncate max-w-[140px] sm:max-w-[220px]">
+                        {staffLabel}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="ml-auto">{getStatusBadge()}</div>
                 </div>
-
-                <div className="min-w-0">
-                  <h3 className="font-syne font-black text-[#0f2e2e] text-xs sm:text-sm leading-tight tracking-tight truncate">
-                    Pixel Mind Solutions
-                  </h3>
-
-                  <p className="text-[10px] sm:text-[11px] text-slate-500 font-semibold truncate max-w-[140px] sm:max-w-[220px]">
-                    {staffLabel}
-                  </p>
-                </div>
+                {renderWindowButtonsOverlay()}
               </div>
-
-              <div className="flex items-center gap-1.5 sm:gap-2 ml-auto">
-                {getStatusBadge()}
-                {renderWindowButtons()}
-              </div>
-            </div>
+            </>
           )}
 
           {/* Error notification */}
@@ -2947,25 +2962,24 @@ const AttendanceWidget = ({
           {/* ================= WORKING / ON-BREAK DASHBOARD ================= */}
           {punchStatus === "in" || punchStatus === "break" ? (
             <div className="flex flex-col gap-2 px-1 pb-1">
-              {/* Window Controls */}
-              <div
-                data-no-drag
-                style={{ WebkitAppRegion: "no-drag", pointerEvents: "auto" }}
-                className="flex justify-end pointer-events-auto"
-              >
-                {renderWindowButtons()}
-              </div>
-
-              {/* Logo */}
-              <div
-                data-drag-handle
-                className="pms-drag-handle flex justify-center items-center pt-1 px-10 sm:px-14"
-              >
-                <img
-                  src="/pms_logo_long_dark.png"
-                  alt="Pixelmind Solutions"
-                  className="w-full h-12 object-contain"
-                />
+              {/* Centered logo and overlay controls */}
+              <div className="relative w-full">
+                <div
+                  data-drag-handle
+                  className="pms-drag-handle flex justify-center items-center pt-1 px-10 sm:px-14"
+                >
+                  <img
+                    src="/pms_logo_long_dark.png"
+                    alt="Pixelmind Solutions"
+                    className="hidden min-[481px]:block w-full max-w-[calc(100%-10rem)] min-[520px]:max-w-[calc(100%-12rem)] h-14 object-contain"
+                  />
+                  <img
+                    src="/pms_logo.png"
+                    alt="Pixelmind Solutions"
+                    className="block min-[481px]:hidden w-12 h-12 object-contain"
+                  />
+                </div>
+                {renderWindowButtonsOverlay()}
               </div>
 
               {/* Employee details */}
